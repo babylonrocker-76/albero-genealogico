@@ -11,6 +11,11 @@ server.py - Web app dell'albero genealogico (solo libreria standard).
   GET  /api/stato        avanzamento della ricerca in corso
   POST /api/gedcom?nome=file.ged   carica un file GEDCOM (corpo = contenuto del file)
   GET  /albero_offline.html        copia della pagina che funziona senza server
+  GET  /api/famiglie               elenco delle famiglie (alberi separati)
+  POST /api/famiglie               nuova famiglia  {cognome, luogo, varianti}
+
+Più famiglie: ogni chiamata accetta ?famiglia=<id>. La famiglia principale (quella di
+famiglia.json) usa la cartella dei dati com'era prima; le altre stanno in dati/famiglie/<id>/.
 
 Avvio:  python3 server.py   (variabili: PORTA=5050, DATI=./dati)
 """
@@ -21,6 +26,8 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
+import urllib.parse
 from http.server import HTTPServer, ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
@@ -32,21 +39,135 @@ DATI = os.path.abspath(os.environ.get("DATI", os.path.join(QUI, "dati")))
 PORTA = int(os.environ.get("PORTA", "5050"))
 os.makedirs(os.path.join(DATI, "gedcom"), exist_ok=True)
 
-F_ALBERO = os.path.join(DATI, "albero.json")
-F_MANUALI = os.path.join(DATI, "manuali.json")
-F_RACCOLTA = os.path.join(DATI, "raccolta.json")
-F_PARAMETRI = os.path.join(DATI, "ultima_ricerca.json")
-# profilo della famiglia: cognome, varianti, luoghi e fonti già impostati (si può sostituire con PROFILO=...)
+# profilo della famiglia principale: cognome, varianti, luoghi e fonti già impostati (si può sostituire con PROFILO=...)
 F_PROFILO = os.environ.get("PROFILO", os.path.join(QUI, "famiglia.json"))
 PROFILO = {}
 if os.path.exists(F_PROFILO):
     with open(F_PROFILO, encoding="utf-8") as _f:
         PROFILO = json.load(_f)
+F_FAMIGLIE = os.path.join(DATI, "famiglie.json")
+D_FAMIGLIE = os.path.join(DATI, "famiglie")
 
 
-def parametri_profilo():
-    return {"cognome": PROFILO.get("cognome", ""), "luogo": PROFILO.get("luogo_ricerca", ""), "urls": ""}
-stato = {"in_corso": False, "fase": "", "log": [], "inizio": None, "fine": None, "errore": None,
+def slug(testo):
+    t = unicodedata.normalize("NFKD", testo).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", t).strip("-") or "famiglia"
+
+
+ID_PRINCIPALE = slug(PROFILO.get("cognome", "")) if PROFILO.get("cognome") else "principale"
+
+
+def indice_famiglie():
+    """famiglie.json: elenco delle famiglie e ultima aperta. La principale c'è sempre."""
+    ind = leggi(F_FAMIGLIE, None) or {}
+    elenco = [f for f in ind.get("elenco", []) if f.get("id") and f["id"] != ID_PRINCIPALE]
+    princ = {"id": ID_PRINCIPALE, "titolo": PROFILO.get("titolo") or "Albero genealogico",
+             "sottotitolo": PROFILO.get("sottotitolo", ""), "cognome": PROFILO.get("cognome", ""), "principale": True}
+    ind["elenco"] = [princ] + elenco
+    if ind.get("attiva") not in {f["id"] for f in ind["elenco"]}:
+        ind["attiva"] = ID_PRINCIPALE
+    return ind
+
+
+def famiglia(fid=None):
+    """Percorsi e profilo di una famiglia. Senza id (o con un id sconosciuto) l'ultima aperta."""
+    ind = indice_famiglie()
+    ids = {f["id"] for f in ind["elenco"]}
+    fid = fid if fid in ids else ind["attiva"]
+    if fid == ID_PRINCIPALE:
+        cartella, f_prof, prof = DATI, F_PROFILO, PROFILO
+    else:
+        cartella = os.path.join(D_FAMIGLIE, fid)
+        f_prof = os.path.join(cartella, "profilo.json")
+        prof = leggi(f_prof, {})
+    os.makedirs(os.path.join(cartella, "gedcom"), exist_ok=True)
+    return {"id": fid, "cartella": cartella, "profilo": prof,
+            "f_profilo": f_prof if prof and os.path.exists(f_prof) else None,
+            "albero": os.path.join(cartella, "albero.json"), "manuali": os.path.join(cartella, "manuali.json"),
+            "raccolta": os.path.join(cartella, "raccolta.json"),
+            "parametri": os.path.join(cartella, "ultima_ricerca.json"), "gedcom": os.path.join(cartella, "gedcom")}
+
+
+def parametri_profilo(prof=None):
+    prof = PROFILO if prof is None else prof
+    return {"cognome": prof.get("cognome", ""), "luogo": prof.get("luogo_ricerca", ""), "urls": ""}
+
+
+def profilo_nuovo(cognome, luogo, varianti):
+    """Profilo di partenza per una famiglia nuova, con le fonti generiche già pronte."""
+    c, cl = urllib.parse.quote(cognome), urllib.parse.quote(luogo)
+    fonti = [
+        {"gruppo": "Atti di stato civile (dal 1866)", "nome": f"Portale Antenati: cerca «{cognome}» per nome",
+         "descrizione": "Atti indicizzati di tutta Italia (nascite, matrimoni, morti). Da qui si aprono anche le immagini dei registri.",
+         "url": f"https://antenati.cultura.gov.it/search-nominative/?cognome={c}"},
+        {"gruppo": "Atti di stato civile (dal 1866)", "nome": f"FamilySearch: {cognome}" + (f" a {luogo}" if luogo else ""),
+         "descrizione": "Atti indicizzati per nome, gratis con un account. Se trovi poco, togli il luogo dalla ricerca.",
+         "url": f"https://www.familysearch.org/search/record/results?q.surname={c}" + (f"&q.anyPlace={cl}" if luogo else "")},
+        {"gruppo": "Atti di stato civile (dal 1866)", "nome": f"FamilySearch: {cognome} in tutti gli archivi",
+         "descrizione": "Stessa ricerca su tutte le raccolte, utile se la famiglia si è spostata.",
+         "url": f"https://www.familysearch.org/search/record/results?q.surname={c}"},
+        {"gruppo": "Alberi pubblicati da altri", "nome": "Geni",
+         "url": f"https://www.geni.com/search?names=last_name&search_type=people&last_name={c}",
+         "descrizione": "Alberi condivisi da altri utenti: utili come traccia, da verificare sugli atti."},
+        {"gruppo": "Alberi pubblicati da altri", "nome": "MyHeritage (cognome)",
+         "url": f"https://www.myheritage.it/names/{c.lower()}", "descrizione": "Nomi e alberi pubblici con questo cognome."},
+        {"gruppo": "Dove vive il cognome", "nome": "Cognomix (diffusione del cognome in Italia)",
+         "url": f"https://www.cognomix.it/mappe-dei-cognomi-italiani/{c.upper()}",
+         "descrizione": "Mappa dei comuni dove il cognome è più diffuso: aiuta a capire da dove viene la famiglia."},
+        {"gruppo": "Dove vive il cognome", "nome": "Necrologi (ricerca web)",
+         "url": "https://www.google.com/search?q=" + urllib.parse.quote(f'necrologio "{cognome}"' + (f" {luogo}" if luogo else "")),
+         "descrizione": "Necrologi e annunci funebri: danno date, luoghi e nomi dei parenti."},
+    ]
+    if luogo:
+        fonti.insert(1, {"gruppo": "Atti di stato civile (dal 1866)", "nome": f"Portale Antenati: registri di {luogo}",
+                         "descrizione": "Cerca il comune e sfoglia i registri anno per anno.",
+                         "url": f"https://antenati.cultura.gov.it/search-registry/?localita={cl}"})
+        fonti.append({"gruppo": "Prima del 1866: registri parrocchiali", "nome": f"Parrocchie e archivio storico di {luogo}",
+                      "descrizione": "Prima dello stato civile gli atti sono nei registri parrocchiali: chiedi all'archivio storico del comune o alla diocesi.",
+                      "url": "https://www.google.com/search?q=" + urllib.parse.quote(f"archivio storico comune {luogo} registri parrocchiali")})
+    return {
+        "titolo": f"Albero dei {cognome}",
+        "sottotitolo": f"originari di {luogo}" if luogo else "",
+        "cognome": cognome,
+        "varianti": varianti,
+        "luogo_ricerca": luogo,
+        "luoghi_origine": [l.strip() for l in luogo.split(",") if l.strip()],
+        "nota_luoghi": "",
+        "fonti": fonti,
+        "creata": time.strftime("%Y-%m-%d %H:%M"),
+    }
+
+
+def crea_famiglia(cognome, luogo="", varianti=()):
+    ind = indice_famiglie()
+    base = slug(cognome + (" " + luogo.split(",")[0] if luogo else ""))
+    fid, n, ids = base, 2, {f["id"] for f in ind["elenco"]}
+    while fid in ids or os.path.exists(os.path.join(D_FAMIGLIE, fid)):
+        fid, n = f"{base}-{n}", n + 1
+    prof = profilo_nuovo(cognome, luogo, [v for v in varianti if v and v.lower() != cognome.lower()])
+    cartella = os.path.join(D_FAMIGLIE, fid)
+    os.makedirs(os.path.join(cartella, "gedcom"), exist_ok=True)
+    scrivi(os.path.join(cartella, "profilo.json"), prof)
+    scrivi(os.path.join(cartella, "manuali.json"), {"persone": [], "legami": []})
+    ind["elenco"].append({"id": fid, "titolo": prof["titolo"], "sottotitolo": prof["sottotitolo"], "cognome": cognome})
+    ind["attiva"] = fid
+    ind["elenco"] = [f for f in ind["elenco"] if not f.get("principale")]
+    scrivi(F_FAMIGLIE, ind)
+    return fid
+
+
+def segna_attiva(fid):
+    ind = indice_famiglie()
+    if ind["attiva"] != fid and fid in {f["id"] for f in ind["elenco"]}:
+        ind["attiva"] = fid
+        ind["elenco"] = [f for f in ind["elenco"] if not f.get("principale")]
+        try:
+            scrivi(F_FAMIGLIE, ind)
+        except OSError:
+            pass
+
+
+stato = {"in_corso": False, "famiglia": None, "fase": "", "log": [], "inizio": None, "fine": None, "errore": None,
          "progresso": None, "esiti": []}
 blocco = threading.Lock()
 
@@ -66,9 +187,9 @@ def scrivi(percorso, dati):
     os.replace(tmp, percorso)
 
 
-def esegui(cmd):
+def esegui(cmd, cwd=DATI):
     stato["log"].append("$ " + " ".join(os.path.basename(c) if c.endswith(".py") else c for c in cmd[1:]))
-    p = subprocess.Popen(cmd, stderr=subprocess.STDOUT, stdout=subprocess.PIPE, text=True, cwd=DATI)
+    p = subprocess.Popen(cmd, stderr=subprocess.STDOUT, stdout=subprocess.PIPE, text=True, cwd=cwd)
     for riga in p.stdout:
         if riga.startswith("##P "):
             try:
@@ -88,37 +209,37 @@ def esegui(cmd):
         raise RuntimeError(f"comando terminato con errore ({p.returncode})")
 
 
-def lavoro(parametri, solo_analisi):
+def lavoro(fam, parametri, solo_analisi):
+    prof, f_prof, cart = fam["profilo"], fam["f_profilo"], fam["cartella"]
     try:
         if not solo_analisi:
             stato["fase"] = "raccolta in rete"
             cmd = [sys.executable, os.path.join(QUI, "raccolta.py"), "--cognome", parametri["cognome"],
-                   "--out", F_RACCOLTA, "--io", F_MANUALI]
-            if PROFILO and os.path.exists(F_PROFILO):
-                cmd += ["--profilo", F_PROFILO]
-                if parametri["cognome"].lower() == PROFILO.get("cognome", "").lower() and PROFILO.get("varianti"):
-                    cmd += ["--varianti", ",".join(PROFILO["varianti"])]
+                   "--out", fam["raccolta"], "--io", fam["manuali"]]
+            if f_prof:
+                cmd += ["--profilo", f_prof]
+                if parametri["cognome"].lower() == prof.get("cognome", "").lower() and prof.get("varianti"):
+                    cmd += ["--varianti", ",".join(prof["varianti"])]
             for k in ("nome", "luogo", "dal", "al"):
                 if parametri.get(k):
                     cmd += [f"--{k}", str(parametri[k])]
             urls = [u.strip() for u in parametri.get("urls", "").splitlines() if u.strip().startswith("http")]
             if urls:
-                f = os.path.join(DATI, "urls.txt")
+                f = os.path.join(cart, "urls.txt")
                 open(f, "w", encoding="utf-8").write("\n".join(urls))
                 cmd += ["--urls", f]
-            gdir = os.path.join(DATI, "gedcom")
-            for g in sorted(os.listdir(gdir)):
-                cmd += ["--gedcom", os.path.join(gdir, g)]
-            esegui(cmd)
-        if not os.path.exists(F_RACCOLTA):
-            scrivi(F_RACCOLTA, {"cognome": parametri.get("cognome", ""), "persone": [], "testi": []})
+            for g in sorted(os.listdir(fam["gedcom"])):
+                cmd += ["--gedcom", os.path.join(fam["gedcom"], g)]
+            esegui(cmd, cart)
+        if not os.path.exists(fam["raccolta"]):
+            scrivi(fam["raccolta"], {"cognome": parametri.get("cognome", ""), "persone": [], "testi": []})
         stato["fase"] = "analisi delle parentele"
         pr = stato.get("progresso") or {"passo": 0, "totale": 0}
         stato["progresso"] = {"passo": pr["totale"], "totale": pr["totale"], "fonte": "Analisi delle parentele",
                               "richiesta": "confronto e incrocio dei dati", "dettaglio": ""}
-        esegui([sys.executable, os.path.join(QUI, "analisi.py"), F_RACCOLTA, "--io", F_MANUALI,
-                "--out", F_ALBERO, "--html", os.path.join(DATI, "albero_offline.html")]
-               + (["--profilo", F_PROFILO] if PROFILO else []))
+        esegui([sys.executable, os.path.join(QUI, "analisi.py"), fam["raccolta"], "--io", fam["manuali"],
+                "--out", fam["albero"], "--html", os.path.join(cart, "albero_offline.html")]
+               + (["--profilo", f_prof] if f_prof else []), cart)
         stato["fase"] = "completata"
     except Exception as e:
         stato["errore"] = str(e)
@@ -162,19 +283,23 @@ def test_connessione():
     return {"risultati": out, "proxy": proxy}
 
 
-def avvia(parametri, solo_analisi=False):
+def avvia(fam, parametri, solo_analisi=False):
     with blocco:
         if stato["in_corso"]:
             return False
-        stato.update(in_corso=True, fase="avvio", log=[], inizio=time.time(), fine=None, errore=None,
+        stato.update(in_corso=True, famiglia=fam["id"], titolo_famiglia=fam["profilo"].get("titolo", ""), fase="avvio", log=[], inizio=time.time(), fine=None, errore=None,
                      progresso=None, esiti=[])
-    if not os.path.exists(F_MANUALI):
-        scrivi(F_MANUALI, {"persone": [], "legami": []})
+    if not os.path.exists(fam["manuali"]):
+        scrivi(fam["manuali"], {"persone": [], "legami": []})
     if THREAD_OK:
-        threading.Thread(target=lavoro, args=(parametri, solo_analisi), daemon=True).start()
+        threading.Thread(target=lavoro, args=(fam, parametri, solo_analisi), daemon=True).start()
     else:
-        lavoro(parametri, solo_analisi)  # modalità ridotta: la richiesta attende la fine del lavoro
+        lavoro(fam, parametri, solo_analisi)  # modalità ridotta: la richiesta attende la fine del lavoro
     return True
+
+
+class FamigliaSconosciuta(Exception):
+    pass
 
 
 class Gestore(BaseHTTPRequestHandler):
@@ -195,21 +320,51 @@ class Gestore(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return self.rfile.read(n) if n else b""
 
+    def fam(self):
+        fid = parse_qs(urlparse(self.path).query).get("famiglia", [None])[0]
+        if fid and fid not in {f["id"] for f in indice_famiglie()["elenco"]}:
+            raise FamigliaSconosciuta(fid)   # mai salvare nella famiglia sbagliata
+        return famiglia(fid)
+
+    def gestisci(self, metodo):
+        try:
+            metodo()
+        except FamigliaSconosciuta as e:
+            self.rispondi(404, {"errore": f"famiglia «{e}» non trovata"})
+
     def do_GET(self):
+        self.gestisci(self._get)
+
+    def do_PUT(self):
+        self.gestisci(self._put)
+
+    def do_POST(self):
+        self.gestisci(self._post)
+
+    def do_DELETE(self):
+        self.gestisci(self._delete)
+
+    def _get(self):
         u = urlparse(self.path)
         if u.path in ("/", "/index.html"):
             return self.rispondi(200, open(os.path.join(QUI, "albero_modello.html"), "rb").read(), "text/html; charset=utf-8")
+        if u.path == "/api/famiglie":
+            return self.rispondi(200, indice_famiglie())
         if u.path == "/api/albero":
-            a = leggi(F_ALBERO, None) or {"cognome": "", "persone": [], "genitori": [], "coniugi": [],
-                                           "ipotesi": [], "avvisi": [], "fonti_manuali": {}}
-            a["ultima_ricerca"] = leggi(F_PARAMETRI, {}) or parametri_profilo()
-            a["profilo"] = PROFILO
-            a["gedcom_caricati"] = sorted(os.listdir(os.path.join(DATI, "gedcom")))
+            fam = self.fam()
+            segna_attiva(fam["id"])
+            a = leggi(fam["albero"], None) or {"cognome": fam["profilo"].get("cognome", ""), "persone": [], "genitori": [],
+                                               "coniugi": [], "ipotesi": [], "avvisi": [], "fonti_manuali": {}}
+            a["ultima_ricerca"] = leggi(fam["parametri"], {}) or parametri_profilo(fam["profilo"])
+            a["profilo"] = fam["profilo"]
+            a["famiglia"] = fam["id"]
+            a["famiglie"] = indice_famiglie()["elenco"]
+            a["gedcom_caricati"] = sorted(os.listdir(fam["gedcom"]))
             return self.rispondi(200, a)
         if u.path == "/api/profilo":
-            return self.rispondi(200, PROFILO)
+            return self.rispondi(200, self.fam()["profilo"])
         if u.path == "/api/manuali":
-            return self.rispondi(200, leggi(F_MANUALI, {"persone": [], "legami": []}))
+            return self.rispondi(200, leggi(self.fam()["manuali"], {"persone": [], "legami": []}))
         if u.path == "/api/config":
             return self.rispondi(200, {"ai": bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")),
                                        "scrivibile": prova_scrittura(), "dati": DATI})
@@ -236,30 +391,31 @@ class Gestore(BaseHTTPRequestHandler):
         if u.path == "/api/stato":
             return self.rispondi(200, stato)
         if u.path == "/albero_offline.html":
-            f = os.path.join(DATI, "albero_offline.html")
+            f = os.path.join(self.fam()["cartella"], "albero_offline.html")
             if os.path.exists(f):
                 return self.rispondi(200, open(f, "rb").read(), "text/html; charset=utf-8")
         if u.path in ("/raccolta.json", "/albero.json"):
-            f = os.path.join(DATI, u.path[1:])
+            f = os.path.join(self.fam()["cartella"], u.path[1:])
             if os.path.exists(f):
                 return self.rispondi(200, open(f, "rb").read())
         self.rispondi(404, {"errore": "non trovato"})
 
-    def do_PUT(self):
+    def _put(self):
         if urlparse(self.path).path == "/api/manuali":
+            fam = self.fam()
             try:
                 dati = json.loads(self.corpo())
                 assert isinstance(dati.get("persone"), list)
             except Exception:
                 return self.rispondi(400, {"errore": "dati non validi"})
             try:
-                scrivi(F_MANUALI, dati)
+                scrivi(fam["manuali"], dati)
             except OSError as e:
                 return self.rispondi(500, {"errore": f"cartella dati non scrivibile: {e}"})
             return self.rispondi(200, {"ok": True})
         self.rispondi(404, {"errore": "non trovato"})
 
-    def do_POST(self):
+    def _post(self):
         u = urlparse(self.path)
         if u.path == "/api/ricerca":
             try:
@@ -269,8 +425,11 @@ class Gestore(BaseHTTPRequestHandler):
             if not (p.get("cognome") or "").strip():
                 return self.rispondi(400, {"errore": "manca il cognome"})
             p["cognome"] = p["cognome"].strip()
-            scrivi(F_PARAMETRI, p)
-            ok = avvia(p)
+            fam = self.fam()
+            if stato["in_corso"]:
+                return self.rispondi(409, {"avviata": False, "famiglia": stato.get("famiglia")})
+            scrivi(fam["parametri"], p)
+            ok = avvia(fam, p)
             return self.rispondi(200 if ok else 409, {"avviata": ok})
         if u.path == "/api/antenati/leggi":
             try:
@@ -279,20 +438,43 @@ class Gestore(BaseHTTPRequestHandler):
             except Exception as e:
                 return self.rispondi(502, {"errore": str(e)})
         if u.path == "/api/rianalizza":
-            return self.rispondi(200 if avvia(leggi(F_PARAMETRI, {}), solo_analisi=True) else 409, {"ok": True})
+            fam = self.fam()
+            ok = avvia(fam, leggi(fam["parametri"], {}) or parametri_profilo(fam["profilo"]), solo_analisi=True)
+            return self.rispondi(200 if ok else 409, {"ok": ok})
+        if u.path == "/api/famiglie":
+            try:
+                p = json.loads(self.corpo() or b"{}")
+            except Exception:
+                p = {}
+            cognome = re.sub(r"\s+", " ", str(p.get("cognome") or "")).strip()
+            luogo = re.sub(r"\s+", " ", str(p.get("luogo") or "")).strip()
+            varianti = [v.strip() for v in re.split(r"[,;\n]", str(p.get("varianti") or "")) if v.strip()]
+            if not cognome:
+                return self.rispondi(400, {"errore": "manca il cognome"})
+            try:
+                fid = crea_famiglia(cognome, luogo, varianti)
+            except OSError as e:
+                return self.rispondi(500, {"errore": f"cartella dati non scrivibile: {e}"})
+            fam = famiglia(fid)
+            avviata = False
+            if p.get("avvia", True):
+                par = parametri_profilo(fam["profilo"])
+                scrivi(fam["parametri"], par)
+                avviata = avvia(fam, par)
+            return self.rispondi(200, {"ok": True, "id": fid, "ricerca_avviata": avviata})
         if u.path == "/api/gedcom":
             nome = re.sub(r"[^\w.-]", "_", parse_qs(u.query).get("nome", ["albero.ged"])[0])
             if not nome.lower().endswith(".ged"):
                 nome += ".ged"
-            open(os.path.join(DATI, "gedcom", nome), "wb").write(self.corpo())
+            open(os.path.join(self.fam()["gedcom"], nome), "wb").write(self.corpo())
             return self.rispondi(200, {"ok": True, "file": nome})
         self.rispondi(404, {"errore": "non trovato"})
 
-    def do_DELETE(self):
+    def _delete(self):
         u = urlparse(self.path)
         if u.path == "/api/gedcom":
             nome = os.path.basename(parse_qs(u.query).get("nome", [""])[0])
-            f = os.path.join(DATI, "gedcom", nome)
+            f = os.path.join(self.fam()["gedcom"], nome)
             if nome and os.path.exists(f):
                 os.remove(f)
             return self.rispondi(200, {"ok": True})
@@ -342,14 +524,15 @@ if __name__ == "__main__":
     marc_seed = os.path.join(DATI, ".dati_iniziali_importati")
     if os.path.exists(seed) and not os.path.exists(marc_seed) and prova_scrittura():
         # aggiunge i dati di famiglia di partenza senza toccare quello che è già stato inserito
-        base = leggi(F_MANUALI, {"persone": [], "legami": []})
+        f_man = os.path.join(DATI, "manuali.json")   # solo nella famiglia principale (Passagrilli)
+        base = leggi(f_man, {"persone": [], "legami": []})
         s_ = leggi(seed, {})
         ids = {p["id"] for p in base.get("persone", [])}
         nuovi = [p for p in s_.get("persone", []) if p["id"] not in ids]
         base.setdefault("persone", []).extend(nuovi)
         base.setdefault("legami", []).extend(l for l in s_.get("legami", []) if l not in base["legami"])
         base.setdefault("coniugi", []).extend(c for c in s_.get("coniugi", []) if c not in base["coniugi"])
-        scrivi(F_MANUALI, base)
+        scrivi(f_man, base)
         open(marc_seed, "w").write(time.strftime("%Y-%m-%d %H:%M"))
         print(f"Dati di famiglia iniziali importati: {len(nuovi)} persone", flush=True)
     marcatore = os.path.join(DATI, ".profilo_" + re.sub(r"\W", "_", PROFILO.get("cognome", "")) + "_v2_avviato")
@@ -357,7 +540,8 @@ if __name__ == "__main__":
         open(marcatore, "w").write(time.strftime("%Y-%m-%d %H:%M"))
         # primo avvio dell'app dedicata: la ricerca parte da sola con i dati del profilo
         print(f"Primo avvio: avvio la ricerca per {PROFILO['cognome']} ({PROFILO.get('sottotitolo', '')})", flush=True)
-        scrivi(F_PARAMETRI, parametri_profilo())
-        avvia(parametri_profilo())
+        princ = famiglia(ID_PRINCIPALE)
+        scrivi(princ["parametri"], parametri_profilo())
+        avvia(princ, parametri_profilo())
     print(f"Albero genealogico in ascolto su http://0.0.0.0:{PORTA}  (dati in {DATI})", flush=True)
     server.serve_forever()

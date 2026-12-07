@@ -157,6 +157,18 @@
   .vuoto { z-index:3;  position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; color:var(--muted); padding:40px; }
   a { color:#3e6a82; }
 
+  /* famiglie */
+  .famiglie { display:flex; flex-direction:column; gap:8px; margin:12px 0 4px; max-height:40vh; overflow:auto; }
+  .fam { display:flex; align-items:center; gap:12px; padding:11px 14px; border:1px solid var(--line); border-radius:14px; background:#fffdf8; cursor:pointer; text-align:left; font:inherit; color:inherit; width:100%; transition:border-color .15s, box-shadow .15s; }
+  .fam:hover { border-color:var(--accento); box-shadow:var(--ombra); }
+  .fam.attuale { border-color:var(--accento); background:linear-gradient(180deg,#f6f8f1,#fffdf8); cursor:default; }
+  .fam .seme { flex:none; width:36px; height:36px; border-radius:50%; display:grid; place-items:center; font:600 15px var(--serif); color:#fff; background:var(--accento); opacity:.85; }
+  .fam b { font:600 15.5px var(--serif); display:block; }
+  .fam small { color:var(--muted); }
+  .fam .qui { margin-left:auto; font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--accento); }
+  .separa { display:flex; align-items:center; gap:10px; margin:16px 0 4px; font:600 12px var(--serif); letter-spacing:.16em; text-transform:uppercase; color:var(--muted); }
+  .separa::before, .separa::after { content:""; flex:1; height:1px; background:var(--line); }
+
   /* schermi medi: solo icone nei pulsanti della barra */
   @media (max-width: 1500px) and (min-width: 861px) {
     .barra .testo-lungo { display:none; }
@@ -320,11 +332,13 @@
     <span class="marchio" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M11 29 A 13 13 0 1 1 22 33" fill="none" stroke="#2a2724" stroke-width="3.2" stroke-linecap="round" opacity=".85"/><path d="M20 30 V 17 M20 22 L 14 16 M20 19 L 26 13" fill="none" stroke="#4f6a52" stroke-width="2.2" stroke-linecap="round"/><circle cx="14" cy="15.5" r="2.4" fill="#e7a9b6"/><circle cx="26" cy="12.5" r="2.4" fill="#e7a9b6"/><circle cx="20" cy="16.5" r="2" fill="#4f6a52"/></svg></span>
     <h1 id="titolo">Albero genealogico<small id="sottotitolo"></small></h1>
     <div class="cerca"><input id="cercaTop" list="elencoTutti" placeholder="Trova una persona…" onchange="trovaPersona(this)"></div>
+    <button class="solo-server" onclick="apriFamiglie()" hidden title="Passa a un'altra famiglia o iniziane una nuova">🌿<span class="testo-lungo">Famiglie</span></button>
     <button class="primario solo-server" onclick="apriRicerca()" hidden title="Cerca in rete">🔍<span class="testo-lungo">Ricerca</span></button>
     <button class="primario" onclick="apriForm()" title="Aggiungi una persona">＋<span class="testo-lungo">Persona</span></button>
     <button class="solo-server" onclick="apriAntenati()" hidden title="Portale Antenati: cerca e trascrivi gli atti originali">📜<span class="testo-lungo">Antenati</span></button>
     <button id="btnFonti" onclick="apriFonti()" hidden title="Archivi e registri dove cercare la famiglia">📍<span class="testo-lungo">Fonti</span></button>
     <details class="menu"><summary title="Altro">⋯</summary><div>
+      <button class="solo-server" onclick="apriFamiglie(true)" hidden>🌱 Nuova famiglia…</button>
       <button class="solo-server" onclick="rianalizza()" hidden>↻ Rianalizza le parentele</button>
       <button onclick="scaricaManuali()">⬇ Scarica i tuoi dati</button>
       <label class="btn" style="margin:0;color:inherit;font-size:14px">⬆ Carica un file…<input type="file" accept=".json" hidden onchange="caricaFile(this)"></label>
@@ -381,6 +395,25 @@
 </dialog>
 <datalist id="elencoPersone"></datalist>
 
+<dialog id="dlgFamiglie">
+  <h3>Le tue famiglie</h3>
+  <div class="nota">Ogni famiglia ha il suo albero, le sue ricerche e i suoi dati: passare da una all'altra non cambia nulla negli altri alberi.</div>
+  <div class="famiglie" id="famLista"></div>
+  <div class="separa">Nuova famiglia</div>
+  <form id="formFamiglia">
+    <div class="due">
+      <div><label>Cognome *</label><input name="cognome" required placeholder="es. Rossi"></div>
+      <div><label>Luogo d'origine</label><input name="luogo" placeholder="comune o frazione"></div>
+    </div>
+    <label>Altre grafie del cognome (facoltativo, separate da virgola)</label>
+    <input name="varianti" placeholder="es. Rosso, De Rossi">
+    <div class="nota" style="margin-top:8px">L'albero parte vuoto e la ricerca in rete comincia subito. Poi aggiungi te stesso, i genitori e i nonni con «＋ Persona».</div>
+    <div class="azioni" style="justify-content:flex-end">
+      <button type="button" onclick="document.getElementById('dlgFamiglie').close()">Chiudi</button>
+      <button class="primario" id="btnNuovaFam">Inizia l'albero</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="dlgRicerca">
   <h3>Cerca in rete</h3>
   <div class="nota">Cerca su WikiTree e Wikidata il cognome scelto (e i cognomi dei parenti che hai inserito a mano), legge le pagine web che indichi e i file GEDCOM caricati, poi ricostruisce le parentele. Può richiedere qualche minuto.</div>
@@ -494,7 +527,12 @@
 
 <script>
 const DATI_INCORPORATI = /*__DATI__*/null;
-const CHIAVE = "albero_genealogico_manuale";
+const CHIAVE_BASE = "albero_genealogico_manuale";
+// famiglia aperta: dall'indirizzo (?famiglia=…), altrimenti l'ultima aperta in questo browser
+let FAM = new URLSearchParams(location.search).get("famiglia") || localStorage.getItem("albero_famiglia") || "";
+let FAMIGLIE = [];
+let CHIAVE = CHIAVE_BASE + (FAM ? ":" + FAM : "");
+const api = (url, opz) => fetch(FAM ? url + (url.includes("?") ? "&" : "?") + "famiglia=" + encodeURIComponent(FAM) : url, opz);
 let DATI = DATI_INCORPORATI || {persone:[], genitori:[], coniugi:[], ipotesi:[], avvisi:[], fonti_manuali:{}};
 let MAN = JSON.parse(localStorage.getItem(CHIAVE) || '{"persone":[],"legami":[]}');
 let RADICE_PROVVISORIA = false, PROF = {}, RISOLVI = x => x, CONIUGI = [], P = {}, LEG = [], ALIAS = {}, RADICE = null, SEL = null, CERCA = "";
@@ -507,7 +545,7 @@ const pct = c => Math.round(c * 100) + "%";
 let SERVER = false;
 const salva = () => {
   localStorage.setItem(CHIAVE, JSON.stringify(MAN));
-  if (SERVER) fetch("api/manuali", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(manInFile())})
+  if (SERVER) api("api/manuali", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(manInFile())})
     .then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).errore || "HTTP " + r.status); avviso(""); })
     .catch(e => avviso("Non riesco a salvare sul server (" + e.message + "). I dati restano in questo browser: usa «Scarica i tuoi dati» per non perderli."));
   costruisci();
@@ -947,6 +985,7 @@ function fileInMan(j) {
 function apriFonti() {
   document.getElementById("fontiTitolo").textContent = "Dove cercare: " + (PROF.titolo || "").replace(/^Albero (dei |di )?/, "") + (PROF.sottotitolo ? " " + PROF.sottotitolo : "");
   document.getElementById("fontiNota").textContent = PROF.nota_luoghi || "";
+  document.getElementById("fontiNota").hidden = !PROF.nota_luoghi;
   const gruppi = {};
   for (const f of PROF.fonti || []) (gruppi[f.gruppo || "Fonti"] ||= []).push(f);
   let s = Object.entries(gruppi).map(([g, fs]) => `<h2 style="font:600 15px Georgia,serif;color:var(--accento);margin:14px 0 6px">${esc(g)}</h2>` +
@@ -1000,7 +1039,7 @@ let REG = null, PAG = 0, ZOOM = 1, CONFIG = {};
 function apriAntenati() {
   const io = Object.values(P).find(p => p.io) || {};
   const cog = DATI.cognome || io.cognome || "";
-  fetch(`api/antenati/link?cognome=${encodeURIComponent(cog)}&luogo=${encodeURIComponent((DATI.ultima_ricerca || {}).luogo || "")}`).then(r => r.json()).then(l => {
+  api(`api/antenati/link?cognome=${encodeURIComponent(cog)}&luogo=${encodeURIComponent((DATI.ultima_ricerca || {}).luogo || "")}`).then(r => r.json()).then(l => {
     document.getElementById("antLink").innerHTML = Object.entries(l).map(([n, u]) => `<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">${esc(n)} ↗</a>`).join(" ");
   });
   document.getElementById("btnAI").hidden = !CONFIG.ai;
@@ -1020,7 +1059,7 @@ async function caricaRegistro() {
   const url = document.getElementById("antUrl").value.trim(), info = document.getElementById("antInfo");
   if (!url) return;
   info.textContent = "Carico il registro…";
-  const r = await fetch("api/antenati/registro?url=" + encodeURIComponent(url)), j = await r.json();
+  const r = await api("api/antenati/registro?url=" + encodeURIComponent(url)), j = await r.json();
   if (!r.ok) { info.textContent = "Non riesco ad aprire il registro: " + j.errore + ". Prova a incollare l'indirizzo del manifest IIIF (lo trovi nel visualizzatore del portale)."; return; }
   REG = j; PAG = 0;
   info.innerHTML = `<b>${esc(j.titolo)}</b> · ${j.pagine.length} pagine<br><small>${esc(Object.entries(j.metadati).map(([k, v]) => k + ": " + v).join(" · ").slice(0, 300))}</small>`;
@@ -1045,7 +1084,7 @@ function zoom(f) { ZOOM = Math.max(1, Math.min(6, ZOOM * f)); document.getElemen
 async function leggiAI() {
   if (!REG) return alert("Apri prima un registro e scegli la pagina.");
   const nota = document.getElementById("antAiNota"); nota.hidden = false; nota.textContent = "Lettura dell'atto in corso (può richiedere un minuto)…";
-  const r = await fetch("api/antenati/leggi", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({immagine: REG.pagine[PAG].immagine})});
+  const r = await api("api/antenati/leggi", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({immagine: REG.pagine[PAG].immagine})});
   const j = await r.json();
   if (!r.ok) { nota.textContent = "Errore: " + j.errore; return; }
   const f = document.getElementById("formAtto");
@@ -1111,10 +1150,45 @@ function salvaAtto() {
 
 // ------------------------------------------------------------------ modalità server (Docker)
 async function caricaDalServer() {
-  const [a, m] = await Promise.all([fetch("api/albero").then(r => r.json()), fetch("api/manuali").then(r => r.json())]);
+  const [a, m] = await Promise.all([api("api/albero").then(r => r.json()), api("api/manuali").then(r => r.json())]);
   DATI = a; MAN = fileInMan(m);
+  if (a.famiglia) {
+    FAM = a.famiglia; FAMIGLIE = a.famiglie || [];
+    // la famiglia principale tiene la chiave di sempre, così i dati già salvati nel browser restano suoi
+    CHIAVE = (FAMIGLIE[0] || {}).id === FAM ? CHIAVE_BASE : CHIAVE_BASE + ":" + FAM;
+    localStorage.setItem("albero_famiglia", FAM);
+    const u = new URL(location.href);
+    if (u.searchParams.get("famiglia") !== FAM) { u.searchParams.set("famiglia", FAM); history.replaceState(null, "", u); }
+  }
   localStorage.setItem(CHIAVE, JSON.stringify(MAN));
 }
+function apriFamiglie(nuova = false) {
+  const titolo = f => f.titolo || ("Albero dei " + f.cognome);
+  document.getElementById("famLista").innerHTML = FAMIGLIE.map(f => `
+    <button type="button" class="fam${f.id === FAM ? " attuale" : ""}" ${f.id === FAM ? "" : `onclick="vaiAFamiglia('${esc(f.id)}')"`}>
+      <span class="seme">${esc((f.cognome || titolo(f).replace(/^Albero (dei |di )?/, "") || "?")[0].toUpperCase())}</span>
+      <span><b>${esc(titolo(f))}</b><small>${esc(f.sottotitolo || "")}</small></span>
+      ${f.id === FAM ? `<span class="qui">aperta</span>` : ""}
+    </button>`).join("");
+  const d = document.getElementById("dlgFamiglie"); d.showModal();
+  if (nuova) d.querySelector("[name=cognome]").focus();
+}
+function vaiAFamiglia(id) {
+  localStorage.setItem("albero_famiglia", id);
+  const u = new URL(location.href); u.searchParams.set("famiglia", id); u.hash = "";
+  location.href = u.toString();
+}
+document.getElementById("formFamiglia").addEventListener("submit", async e => {
+  e.preventDefault();
+  const btn = document.getElementById("btnNuovaFam"); btn.disabled = true;
+  try {
+    const r = await fetch("api/famiglie", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.errore || "HTTP " + r.status);
+    if (!j.ricerca_avviata) sessionStorage.setItem("albero_ricerca_rimandata", "1");
+    vaiAFamiglia(j.id);
+  } catch (err) { alert("Non riesco a creare la famiglia: " + err.message); btn.disabled = false; }
+});
 function apriRicerca() {
   const f = document.getElementById("formRicerca"), u = DATI.ultima_ricerca || {};
   for (const k of ["cognome","nome","luogo","dal","al","urls"]) f.elements[k].value = u[k] || (k === "cognome" ? DATI.cognome || "" : "");
@@ -1125,18 +1199,18 @@ document.getElementById("formRicerca").addEventListener("submit", async e => {
   e.preventDefault();
   const f = e.target, corpo = Object.fromEntries(new FormData(f));
   for (const file of document.getElementById("gedFile").files)
-    await fetch("api/gedcom?nome=" + encodeURIComponent(file.name), {method:"POST", body: await file.arrayBuffer()});
-  await fetch("api/manuali", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(manInFile())});
-  const r = await fetch("api/ricerca", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(corpo)});
-  if (r.status === 409) alert("C'è già una ricerca in corso.");
+    await api("api/gedcom?nome=" + encodeURIComponent(file.name), {method:"POST", body: await file.arrayBuffer()});
+  await api("api/manuali", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(manInFile())});
+  const r = await api("api/ricerca", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(corpo)});
+  if (r.status === 409) { const j = await r.json().catch(() => ({})); if (j.famiglia && j.famiglia !== FAM) return alert("C'è già una ricerca in corso per un'altra famiglia: aspetta che finisca, poi riprova."); alert("C'è già una ricerca in corso."); }
   if (r.status === 400) return alert("Scrivi il cognome da cercare.");
   document.getElementById("avanz").hidden = false;
   document.getElementById("avanz").scrollIntoView({behavior: "smooth", block: "start"});
   segui();
 });
 async function rianalizza() {
-  await fetch("api/manuali", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(manInFile())});
-  await fetch("api/rianalizza", {method:"POST"});
+  await api("api/manuali", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(manInFile())});
+  await api("api/rianalizza", {method:"POST"});
   const d = document.getElementById("dlgRicerca"); if (!d.open) d.showModal();
   segui();
 }
@@ -1147,7 +1221,8 @@ async function segui() {
   const btn = document.getElementById("btnAvvia"), box = document.getElementById("avanz"), dlg = document.getElementById("dlgRicerca");
   box.hidden = false; btn.disabled = true;
   let s;
-  try { s = await fetch("api/stato").then(r => r.json()); } catch (e) { return setTimeout(segui, 3000); }
+  try { s = await api("api/stato").then(r => r.json()); } catch (e) { return setTimeout(segui, 3000); }
+  const altra = s.famiglia && s.famiglia !== FAM;   // ricerca partita da un'altra famiglia
   const pr = s.progresso, barra = document.getElementById("avBar").parentElement;
   const perc = !s.in_corso ? 100 : pr && pr.totale ? Math.min(97, Math.round(100 * (pr.passo - (s.fase.startsWith("analisi") ? 0 : 0.5)) / (pr.totale + 1))) : 0;
   barra.classList.toggle("indet", s.in_corso && !pr);
@@ -1157,6 +1232,7 @@ async function segui() {
   document.getElementById("avTempo").textContent = (s.in_corso && pr ? `passo ${pr.passo} di ${pr.totale} · ` : "") + `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
   const totale = s.esiti.reduce((a, e) => a + (e.trovati || 0), 0), errori = s.esiti.filter(e => e.errore).length;
   let fase = s.in_corso ? (pr ? `${pr.fonte}: ${pr.richiesta}` : "Avvio…") : s.errore ? "Ricerca interrotta" : "Ricerca completata";
+  if (altra) fase = (s.titolo_famiglia || "Altra famiglia") + " · " + fase;
   document.getElementById("avFase").textContent = fase;
   document.getElementById("avTesto").textContent = s.errore ? "Errore: " + s.errore
     : s.in_corso ? (pr && pr.dettaglio ? pr.dettaglio + " · " : "") + `${totale} risultati finora`
@@ -1168,13 +1244,13 @@ async function segui() {
   document.getElementById("pillTesto").textContent = `${fase} · ${perc}%`;
   if (s.in_corso) return setTimeout(segui, 1200);
   btn.disabled = false; pill.hidden = true;
-  if (!s.errore) { await caricaDalServer(); disegna.fatto = false; SEL = null; costruisci(); }
+  if (!s.errore && !altra) { await caricaDalServer(); disegna.fatto = false; SEL = null; costruisci(); }
 }
 document.getElementById("dlgRicerca").addEventListener("close", () => { if (!document.getElementById("btnAvvia").disabled) return; document.getElementById("pillRicerca").hidden = false; });
 async function testConnessione() {
   const el = document.getElementById("testRis");
   el.innerHTML = `<div class="av-testo"><span class="girella" style="display:inline-block;vertical-align:middle"></span> Provo a raggiungere le fonti dal server…</div>`;
-  const j = await fetch("api/test-connessione").then(r => r.json()).catch(e => ({errore: e.message}));
+  const j = await api("api/test-connessione").then(r => r.json()).catch(e => ({errore: e.message}));
   if (j.errore) { el.textContent = "Il server non risponde: " + j.errore; return; }
   const ko = j.risultati.filter(r => !r.ok).length;
   el.innerHTML = j.risultati.map(r => `<div class="riga"><span>${r.ok ? "✅" : "❌"} ${esc(r.fonte)}${r.errore ? `<br><small style="color:var(--muted)">${esc(r.errore)}</small>` : ""}</span><span><small>${r.ms} ms</small></span></div>`).join("") +
@@ -1186,11 +1262,12 @@ async function testConnessione() {
   if (location.protocol.startsWith("http") && !DATI_INCORPORATI) {
     try {
       await caricaDalServer(); SERVER = true;
-      CONFIG = await fetch("api/config").then(r => r.json()).catch(() => ({}));
+      CONFIG = await api("api/config").then(r => r.json()).catch(() => ({}));
       if (CONFIG.scrivibile === false) avviso("Il server non può scrivere nella cartella dei dati (" + (CONFIG.dati || "/dati") + "): quello che inserisci non verrà salvato sul server. Vedi LEGGIMI, sezione Problemi.");
       document.querySelectorAll(".solo-server").forEach(b => b.hidden = false);
-      const s = await fetch("api/stato").then(r => r.json());
-      if (s.in_corso) { document.getElementById("dlgRicerca").showModal(); segui(); }
+      const s = await api("api/stato").then(r => r.json());
+      if (s.in_corso && s.famiglia === FAM) { document.getElementById("dlgRicerca").showModal(); segui(); }
+      else if (s.in_corso) { document.getElementById("pillRicerca").hidden = false; segui(); }
     } catch (e) { /* pagina aperta senza server: si lavora solo nel browser */ }
   }
   costruisci();
@@ -1198,7 +1275,8 @@ async function testConnessione() {
     apriAntenati();
     const u = decodeURIComponent(location.hash.split("=").slice(1).join("="));
     if (u) { document.getElementById("antUrl").value = u; caricaRegistro(); }
-  } else if (SERVER && !DATI.persone.length && !MAN.persone.length) apriRicerca();
+  } else if (SERVER && !DATI.persone.length && !MAN.persone.length && !document.getElementById("dlgRicerca").open) apriRicerca();
+  if (sessionStorage.getItem("albero_ricerca_rimandata")) { sessionStorage.removeItem("albero_ricerca_rimandata"); avviso("La nuova famiglia è pronta, ma un'altra ricerca era in corso: avvia la ricerca con 🔍 quando sarà finita."); }
 })();
 </script>
 </body>

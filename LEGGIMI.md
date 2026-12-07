@@ -3,7 +3,7 @@
 Questa versione è già impostata per i Passagrilli di Asproli con il file `famiglia.json`, che contiene
 cognome, varianti, luoghi d'origine, fonti mirate e un modello di email per l'Archivio Storico di Todi.
 Al primo avvio la ricerca parte da sola. Il pulsante **📍 Fonti** raccoglie i registri dove cercare la famiglia.
-Per un'altra famiglia basta modificare `famiglia.json`, oppure avviare con `-e PROFILO=/percorso/altro.json`.
+Per cercare un'altra famiglia non serve toccare nulla: usa il pulsante **🌿 Famiglie** (vedi sotto).
 
 ---
 
@@ -33,6 +33,26 @@ Nessuna protezione con password per ora: chiunque raggiunga la porta 5050 vede e
    «Modifica / completa» corregge i dati trovati, «Conferma» accetta un'ipotesi.
 4. **Rianalizza** ricalcola le parentele tenendo conto di quello che hai inserito.
    Alla ricerca successiva vengono cercati anche i cognomi dei parenti inseriti a mano (es. il cognome di tua madre).
+
+## Più famiglie (🌿 Famiglie)
+
+Nella stessa app puoi tenere alberi separati per famiglie diverse, per esempio quella del ramo materno.
+
+1. Premi **🌿 Famiglie** nella barra in alto (oppure **⋯ → 🌱 Nuova famiglia…**).
+2. Nella parte «Nuova famiglia» scrivi il **cognome**, il **luogo d'origine** (comune o frazione) e, se vuoi,
+   le **altre grafie** del cognome separate da virgola.
+3. Premi **Inizia l'albero**: l'albero parte vuoto, la ricerca in rete comincia subito e il pulsante
+   **📍 Fonti** ha già i link per quel cognome e quel luogo (Portale Antenati, FamilySearch, Geni, necrologi…).
+
+Per tornare a un'altra famiglia apri di nuovo **🌿 Famiglie** e toccala. Ogni famiglia ha il suo indirizzo
+(`…:5050/?famiglia=rossi-citta-di-castello`), che puoi salvare nei preferiti del telefono.
+
+Ogni albero è indipendente: persone, ricerche, GEDCOM caricati e la stessa ricerca in rete non si
+mescolano. L'albero dei Passagrilli resta dov'era (`dati/manuali.json`, `dati/albero.json`…) e i dati di
+partenza di Domenico e Gelsomina vanno solo lì. Le altre famiglie stanno in `dati/famiglie/<nome>/`, e
+l'elenco in `dati/famiglie.json`. Per eliminare una famiglia cancella la sua cartella e la sua voce in
+`dati/famiglie.json`. Si fa una ricerca in rete alla volta: se ne parte una mentre un'altra famiglia sta
+cercando, l'app chiede di aspettare.
 
 ## Portale Antenati (atti originali)
 
