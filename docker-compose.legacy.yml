@@ -1,0 +1,18 @@
+version: "2"
+services:
+  albero:
+    build:
+      context: .
+      dockerfile: Dockerfile.legacy
+    image: albero-genealogico-legacy
+    container_name: albero-genealogico
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./dati:/dati
+    environment:
+      - ANTHROPIC_API_KEY
+      - HTTP_PROXY
+      - HTTPS_PROXY
+      - NO_PROXY
+    restart: unless-stopped

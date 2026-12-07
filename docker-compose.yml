@@ -1,0 +1,20 @@
+version: "2.4"
+services:
+  albero:
+    build: .
+    image: albero-genealogico
+    container_name: albero-genealogico
+    ports:
+      - "8080:8080"        # raggiungibile su http://<ip-del-server>:8080
+    volumes:
+      - ./dati:/dati       # ricerche, dati inseriti a mano e GEDCOM restano qui
+    environment:
+      # facoltativo: abilita "Leggi l'atto con AI" sugli atti del Portale Antenati
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      # rete aziendale: il proxy per uscire su Internet (lascia vuoto se non serve)
+      - HTTP_PROXY=${HTTP_PROXY:-}
+      - HTTPS_PROXY=${HTTPS_PROXY:-}
+      - NO_PROXY=${NO_PROXY:-localhost,127.0.0.1}
+    security_opt:
+      - seccomp:unconfined # necessario con Docker più vecchi della 20.10.10 (errore "can't start new thread")
+    restart: unless-stopped

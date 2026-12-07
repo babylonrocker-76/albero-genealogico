@@ -1,0 +1,1047 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Albero genealogico</title>
+<style>
+  :root {
+    --bg:#f4f1ea; --carta:#ffffff; --ink:#2b2622; --muted:#7d756a; --line:#e2dbcf;
+    --alta:#4f8a5f; --media:#c9922e; --bassa:#c0533f; --manuale:#5c4a35; --accento:#7a5a2e;
+    --uomo:#5b7fa6; --donna:#b56b84; --neutro:#8a8378; --oro:#c9a45c;
+    --ombra:0 1px 2px rgba(60,45,25,.08), 0 6px 18px rgba(60,45,25,.10);
+  }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  html, body { height:100%; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--ink); background:var(--bg); display:flex; overflow:hidden; }
+  button, .btn { font:inherit; border:1px solid var(--line); background:var(--carta); color:var(--ink); padding:7px 12px; border-radius:9px; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; gap:6px; }
+  button:hover, .btn:hover { border-color:var(--accento); }
+  button.primario { background:var(--accento); color:#fff; border-color:var(--accento); }
+  button.primario:hover { filter:brightness(1.08); }
+  button:disabled { opacity:.5; cursor:wait; }
+
+  /* barra in alto */
+  .barra { position:absolute; top:12px; left:12px; right:12px; z-index:5; display:flex; gap:10px; align-items:center; background:rgba(255,255,255,.94); backdrop-filter:blur(8px); border:1px solid var(--line); border-radius:14px; padding:8px 10px 8px 16px; box-shadow:var(--ombra); }
+  .barra h1 { font:600 19px/1.1 Georgia,"Times New Roman",serif; margin:0; color:var(--accento); white-space:nowrap; }
+  .barra h1 small { max-width:420px; overflow:hidden; text-overflow:ellipsis; display:block; font:12px system-ui,sans-serif; color:var(--muted); margin-top:2px; }
+  .barra .cerca { flex:1; min-width:170px; max-width:340px; margin-left:auto; position:relative; }
+  .barra .cerca input { padding-left:32px; border-radius:20px; background:#faf8f4; }
+  .barra .cerca::before { content:"⌕"; position:absolute; left:12px; top:50%; transform:translateY(-52%); color:var(--muted); font-size:17px; }
+  .menu { position:relative; }
+  .menu > summary { list-style:none; cursor:pointer; border:1px solid var(--line); border-radius:9px; padding:7px 12px; background:#fff; }
+  .menu > summary::-webkit-details-marker { display:none; }
+  .menu[open] > div { position:absolute; right:0; top:calc(100% + 6px); background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:var(--ombra); padding:6px; display:flex; flex-direction:column; min-width:230px; z-index:20; }
+  .menu[open] > div > * { border:none; justify-content:flex-start; border-radius:8px; padding:9px 10px; background:none; }
+  .menu[open] > div > *:hover { background:#f6f1e7; }
+
+  /* area dell'albero */
+  #vista { flex:1; position:relative; overflow:hidden; cursor:grab; touch-action:none;
+    background-color:var(--bg); background-image:radial-gradient(rgba(122,90,46,.13) 1px, transparent 1.3px); background-size:22px 22px; }
+  #vista.trascina { cursor:grabbing; }
+  #mondo.anima { transition:transform .45s cubic-bezier(.2,.7,.2,1); }
+  svg { width:100%; height:100%; display:block; }
+  .fascia { fill:rgba(255,255,255,.35); }
+  .gen { font:600 13px system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; fill:#b0a594; }
+  .gen-sub { font:12px system-ui,sans-serif; fill:#c4bbad; }
+
+  /* linee */
+  .legame { fill:none; stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round; opacity:.9; }
+  .conf-manuale { stroke:var(--manuale); } .conf-alta { stroke:var(--alta); }
+  .conf-media { stroke:var(--media); stroke-dasharray:9 6; } .conf-bassa { stroke:var(--bassa); stroke-dasharray:2 6; }
+  .legame.evid { stroke-width:4.5; opacity:1; }
+  .legame.attenua { opacity:.35; }
+  .anello { fill:#fff; stroke:var(--oro); stroke-width:2; }
+  .perc { font:600 11px system-ui,sans-serif; }
+  .perc-fondo { fill:#fff; stroke:var(--line); }
+
+  /* schede persona */
+  .fo { overflow:visible; }
+  .carta { position:absolute; left:0; right:0; bottom:0; height:84px; display:flex; align-items:center; gap:11px; padding:10px 12px 10px 10px;
+    background:var(--carta); border-radius:16px; box-shadow:var(--ombra); border:1.5px solid transparent; cursor:pointer; font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+    transition:transform .15s, box-shadow .15s, border-color .15s; }
+  .carta:hover { transform:translateY(-2px); box-shadow:0 2px 4px rgba(60,45,25,.1), 0 12px 28px rgba(60,45,25,.16); }
+  .carta::before { content:""; position:absolute; left:0; top:14px; bottom:14px; width:4px; border-radius:0 4px 4px 0; background:var(--sx,var(--neutro)); }
+  .carta.M { --sx:var(--uomo); } .carta.F { --sx:var(--donna); }
+  .carta.sel { border-color:var(--accento); box-shadow:0 0 0 4px rgba(122,90,46,.16), var(--ombra); }
+  .carta.io { border-color:var(--oro); background:linear-gradient(180deg,#fffaf0,#fff); }
+  .carta.attenua { opacity:.55; }
+  .avatar { flex:none; width:52px; height:52px; border-radius:50%; display:grid; place-items:center; font:600 18px Georgia,serif; color:#fff; background:var(--sx,var(--neutro)); overflow:hidden; letter-spacing:.02em; }
+  .avatar img { width:100%; height:100%; object-fit:cover; }
+  .testo { min-width:0; flex:1; }
+  .nome { font-weight:650; font-size:15px; line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cognome { font-size:11.5px; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px; }
+  .date { font-size:13px; margin-top:5px; color:#4b443c; font-variant-numeric:tabular-nums; }
+  .luogo { font-size:11.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chip { position:absolute; top:-9px; right:10px; font:600 10.5px system-ui,sans-serif; padding:2px 8px; border-radius:20px; color:#fff; background:var(--oro); box-shadow:0 1px 3px rgba(0,0,0,.15); }
+  .date { display:flex; justify-content:space-between; align-items:center; gap:6px; }
+  .segni { display:flex; gap:3px; font-size:10.5px; flex:none; }
+  .segni span { padding:0 6px; border-radius:10px; line-height:17px; }
+  .s-ok { background:#e7f1ea; color:var(--alta); } .s-warn { background:#f8e5e1; color:var(--bassa); } .s-man { background:#f1ece3; color:var(--manuale); }
+  .aggiungi { position:absolute; top:0; width:26px; height:26px; border-radius:50%; border:1.5px dashed #b9ae9c; background:#fff; color:#8f846f; font:600 16px/1 system-ui; display:none; place-items:center; padding:0; cursor:pointer; }
+  .aggiungi.p { left:calc(50% - 34px); } .aggiungi.m { left:calc(50% + 8px); }
+  .aggiungi:hover { border-color:var(--accento); color:var(--accento); border-style:solid; }
+  .nodo:hover .aggiungi, .nodo.sel .aggiungi { display:grid; }
+  @media (hover:none) { .aggiungi { display:grid; } }
+
+  /* controlli e legenda */
+  .controlli { position:absolute; right:16px; bottom:16px; display:flex; flex-direction:column; gap:6px; z-index:4; }
+  .controlli button { width:42px; height:42px; justify-content:center; padding:0; border-radius:12px; font-size:18px; box-shadow:var(--ombra); }
+  .legenda { position:absolute; left:16px; bottom:16px; z-index:4; background:rgba(255,255,255,.94); border:1px solid var(--line); border-radius:12px; padding:9px 13px; font-size:12px; box-shadow:var(--ombra); display:flex; flex-wrap:wrap; gap:4px 14px; align-items:center; max-width:calc(100% - 100px); }
+  .legenda b { font-weight:600; color:var(--muted); }
+  .legenda svg { width:30px; height:8px; vertical-align:middle; margin-right:4px; }
+
+  /* pannello laterale */
+  aside { width:390px; border-left:1px solid var(--line); background:#fffdfa; overflow:auto; padding:18px 20px 40px; }
+  aside h2 { font:600 16px Georgia,serif; margin:20px 0 8px; color:var(--accento); }
+  aside h2:first-of-type { margin-top:0; }
+  .scheda-testa { display:flex; gap:14px; align-items:center; margin-bottom:10px; }
+  .scheda-testa .avatar { width:64px; height:64px; font-size:22px; }
+  .scheda-testa h2 { margin:0 !important; font-size:20px; color:var(--ink); }
+  .scheda-testa small { color:var(--muted); }
+  .chiudi-pannello { display:none; }
+  .nota { font-size:12px; color:var(--muted); background:#f4efe5; border-radius:9px; padding:8px 10px; }
+  .riga { display:flex; justify-content:space-between; gap:8px; padding:5px 0; border-bottom:1px solid #f1ebe0; }
+  .riga > .pill, .riga > span:last-child { align-self:flex-start; text-align:right; }
+  .riga.sx > span { text-align:left !important; }
+  .pill { font-size:11px; padding:1px 8px; border-radius:20px; color:#fff; white-space:nowrap; }
+  .p-alta { background:var(--alta); } .p-media { background:var(--media); } .p-bassa { background:var(--bassa); } .p-manuale { background:var(--manuale); }
+  .lista { max-height:280px; overflow:auto; border:1px solid var(--line); border-radius:10px; background:#fff; }
+  .lista div { padding:6px 10px; cursor:pointer; border-bottom:1px solid #f3eee5; }
+  .lista div:hover { background:#fbf5e9; }
+  .azioni { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
+  input, select, textarea { font:inherit; width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  input:focus, select:focus, textarea:focus { outline:2px solid rgba(122,90,46,.25); border-color:var(--accento); }
+  label { display:block; font-size:12px; color:var(--muted); margin-top:8px; }
+  .due { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  dialog { border:none; border-radius:16px; padding:20px 22px; width:min(540px,94vw); box-shadow:0 24px 70px rgba(0,0,0,.28); }
+  dialog::backdrop { background:rgba(40,30,20,.35); }
+  dialog h3 { margin:0 0 6px; font:600 18px Georgia,serif; color:var(--accento); }
+  .avviso { position:absolute; left:50%; transform:translateX(-50%); top:84px; z-index:6; max-width:min(640px,92%); background:#fbe9e5; color:#8a2f20; border:1px solid #efc3b9; border-radius:12px; padding:10px 14px; font-size:13px; box-shadow:var(--ombra); }
+  .av-testa { display:flex; justify-content:space-between; font-size:14px; }
+  .av-testa span { color:var(--muted); font-variant-numeric:tabular-nums; }
+  .av-barra, .pill-barra { height:10px; background:#efe8dc; border-radius:10px; overflow:hidden; margin:8px 0 6px; }
+  .av-barra > div, .pill-barra > div { height:100%; width:0; background:linear-gradient(90deg,var(--accento),var(--oro)); border-radius:10px; transition:width .5s; }
+  .av-barra.indet > div { width:35% !important; animation:scorri 1.3s infinite ease-in-out; }
+  @keyframes scorri { from { transform:translateX(-100%); } to { transform:translateX(290%); } }
+  .av-testo { font-size:13px; color:var(--muted); min-height:18px; }
+  .av-esiti { margin-top:8px; font-size:13px; max-height:220px; overflow:auto; }
+  .av-esiti .riga { padding:4px 0; }
+  .av-esiti .riga small { overflow-wrap:anywhere; } .av-esiti .riga > span:last-child { white-space:nowrap; }
+  .av-esiti { overflow-x:hidden; }
+  .pill-ricerca { position:absolute; left:50%; transform:translateX(-50%); bottom:18px; z-index:6; background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:var(--ombra); padding:9px 14px; font-size:13px; cursor:pointer; min-width:280px; display:grid; grid-template-columns:auto 1fr; gap:4px 10px; align-items:center; }
+  .pill-ricerca .pill-barra { grid-column:1 / -1; margin:2px 0 0; height:6px; }
+  .girella { width:14px; height:14px; border-radius:50%; border:2px solid #e6dccb; border-top-color:var(--accento); animation:gira .8s linear infinite; }
+  @keyframes gira { to { transform:rotate(360deg); } }
+  .info-radice { position:absolute; left:50%; transform:translateX(-50%); top:84px; z-index:4; max-width:min(620px,92%); background:#fff8e8; border:1px solid #ecd9a8; color:#6b5320; border-radius:12px; padding:9px 14px; font-size:13px; box-shadow:var(--ombra); }
+  @media (max-width: 860px) { .info-radice { top:118px; } }
+  .vuoto { z-index:3;  position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; color:var(--muted); padding:40px; }
+  a { color:#3d6a99; }
+
+  /* telefono e tablet */
+  @media (max-width: 860px) {
+    body { display:block; }
+    #vista { position:fixed; inset:0; }
+    .barra { top:8px; left:8px; right:8px; padding:6px 6px 6px 12px; gap:6px; flex-wrap:wrap; }
+    .barra h1 { font-size:16px; } .barra h1 small { display:none; }
+    .barra .cerca { order:5; flex-basis:100%; max-width:none; }
+    .barra .testo-lungo { display:none; }
+    aside { position:fixed; left:0; right:0; bottom:0; width:auto; max-height:62vh; border:none; border-radius:20px 20px 0 0; box-shadow:0 -10px 40px rgba(0,0,0,.18); z-index:10; transform:translateY(105%); transition:transform .3s; padding-top:26px; }
+    aside.aperto { transform:none; }
+    aside::before { content:""; position:absolute; top:9px; left:50%; width:44px; height:5px; margin-left:-22px; border-radius:3px; background:#d8d0c2; }
+    .chiudi-pannello { display:inline-flex; position:absolute; top:12px; right:12px; }
+    .legenda { display:none; }
+    .controlli { bottom:20px; right:12px; }
+    .due { grid-template-columns:1fr; }
+  }
+  @media print { aside, .barra, .controlli, .legenda { display:none; } #vista { background:#fff; } }
+</style>
+</head>
+<body>
+<div id="vista">
+  <div class="barra">
+    <h1 id="titolo">Albero genealogico<small id="sottotitolo"></small></h1>
+    <div class="cerca"><input id="cercaTop" list="elencoTutti" placeholder="Trova una persona…" onchange="trovaPersona(this)"></div>
+    <button class="primario solo-server" onclick="apriRicerca()" hidden title="Cerca in rete">🔍<span class="testo-lungo">Ricerca</span></button>
+    <button class="primario" onclick="apriForm()" title="Aggiungi una persona">＋<span class="testo-lungo">Persona</span></button>
+    <button class="solo-server" onclick="apriAntenati()" hidden title="Portale Antenati: cerca e trascrivi gli atti originali">📜<span class="testo-lungo">Antenati</span></button>
+    <button id="btnFonti" onclick="apriFonti()" hidden title="Archivi e registri dove cercare la famiglia">📍<span class="testo-lungo">Fonti</span></button>
+    <details class="menu"><summary title="Altro">⋯</summary><div>
+      <button class="solo-server" onclick="rianalizza()" hidden>↻ Rianalizza le parentele</button>
+      <button onclick="scaricaManuali()">⬇ Scarica i tuoi dati</button>
+      <label class="btn" style="margin:0;color:inherit;font-size:14px">⬆ Carica un file…<input type="file" accept=".json" hidden onchange="caricaFile(this)"></label>
+      <button onclick="window.print()">🖨 Stampa</button>
+    </div></details>
+  </div>
+  <svg id="svg"><g id="mondo"></g></svg>
+  <div class="vuoto" id="vuoto" hidden></div>
+  <div class="legenda"><b>Legami</b>
+    <span><svg><line x1="2" y1="4" x2="28" y2="4" class="legame conf-manuale"/></svg>tuoi dati / atti</span>
+    <span><svg><line x1="2" y1="4" x2="28" y2="4" class="legame conf-alta"/></svg>solidi ≥80%</span>
+    <span><svg><line x1="2" y1="4" x2="28" y2="4" class="legame conf-media"/></svg>probabili</span>
+    <span><svg><line x1="2" y1="4" x2="28" y2="4" class="legame conf-bassa"/></svg>deboli &lt;50%</span>
+    <span><b style="color:var(--alta)">✔</b> fonti che confermano</span><span><b style="color:var(--bassa)">⚠</b> fonti in disaccordo</span></div>
+  <div class="controlli">
+    <button onclick="zoomA(1.25)" title="Ingrandisci">＋</button>
+    <button onclick="zoomA(0.8)" title="Rimpicciolisci">－</button>
+    <button onclick="centraSu(RADICE || SEL, 0.8)" title="Torna su di me">◎</button>
+    <button onclick="centra(true)" title="Mostra tutto l'albero">⤢</button>
+  </div>
+</div>
+<aside id="pannello"></aside>
+
+<dialog id="dlg">
+  <form method="dialog" id="form">
+    <h3 id="dlgTitolo">Aggiungi persona</h3>
+    <div class="nota" id="dlgNota" hidden></div>
+    <div class="due">
+      <div><label>Nome</label><input name="nome" required></div>
+      <div><label>Cognome</label><input name="cognome"></div>
+    </div>
+    <div class="due">
+      <div><label>Sesso</label><select name="sesso"><option value="">?</option><option value="M">Maschio</option><option value="F">Femmina</option></select></div>
+      <div><label><input type="checkbox" name="io" style="width:auto"> Sono io (in fondo all'albero)</label></div>
+    </div>
+    <div class="due">
+      <div><label>Nascita: data (anche solo anno)</label><input name="nascita_data" placeholder="1950 o 1950-03-21"></div>
+      <div><label>Nascita: luogo</label><input name="nascita_luogo" list="elencoLuoghi"></div>
+    </div>
+    <div class="due">
+      <div><label>Morte: data</label><input name="morte_data"></div>
+      <div><label>Morte: luogo</label><input name="morte_luogo" list="elencoLuoghi"></div>
+    </div>
+    <label>Foto (indirizzo di un'immagine, facoltativo)</label><input name="foto" placeholder="https://…">
+    <label>È la stessa persona di una scheda trovata in rete? (facoltativo)</label>
+    <input name="stessa" list="elencoPersone" placeholder="scrivi per cercare tra le persone trovate">
+    <label>Note, ricordi, fonti (es. «atto di nascita n. 12, Comune di …»)</label>
+    <textarea name="nota" rows="2"></textarea>
+    <div class="azioni" style="justify-content:flex-end;margin-top:16px">
+      <button value="annulla" formnovalidate>Annulla</button>
+      <button value="ok" class="primario">Salva</button>
+    </div>
+  </form>
+</dialog>
+<datalist id="elencoPersone"></datalist>
+
+<dialog id="dlgRicerca">
+  <h3>Cerca in rete</h3>
+  <div class="nota">Cerca su WikiTree e Wikidata il cognome scelto (e i cognomi dei parenti che hai inserito a mano), legge le pagine web che indichi e i file GEDCOM caricati, poi ricostruisce le parentele. Può richiedere qualche minuto.</div>
+  <form id="formRicerca">
+    <div class="due">
+      <div><label>Cognome da cercare *</label><input name="cognome" required></div>
+      <div><label>Luogo d'origine della famiglia (facoltativo)</label><input name="luogo" placeholder="comune o provincia"></div>
+    </div>
+    <div class="nota" style="margin-top:8px">Non serve scrivere il tuo nome: la ricerca cerca tutta la famiglia con quel cognome. Te stesso, i genitori e i nonni li inserisci con «＋ Persona».</div>
+    <details style="margin-top:6px"><summary style="cursor:pointer;font-size:13px;color:var(--muted)">Opzioni avanzate (restringono molto i risultati)</summary>
+      <div class="due">
+        <div><label>Solo persone con questo nome</label><input name="nome"></div>
+        <div></div>
+        <div><label>Nati dal (anno)</label><input name="dal" type="number" min="1400" max="2100"></div>
+        <div><label>al (anno)</label><input name="al" type="number" min="1400" max="2100"></div>
+      </div>
+      <div class="nota" style="margin-top:6px">Attenzione: «nati dal 1976» esclude anche tutti gli antenati, che sono nati prima.</div>
+    </details>
+    <label>Pagine web da analizzare (necrologi, articoli, siti di comuni…): un indirizzo per riga</label>
+    <textarea name="urls" rows="3" placeholder="https://..."></textarea>
+    <label>File GEDCOM esportati da FamilySearch, Geni, MyHeritage… <span id="gedLista"></span></label>
+    <input type="file" accept=".ged,.gedcom" multiple id="gedFile">
+    <div class="azioni" style="justify-content:flex-end;margin-top:14px">
+      <button type="button" onclick="document.getElementById('dlgRicerca').close()">Chiudi</button>
+      <button class="primario" id="btnAvvia">Avvia ricerca</button>
+    </div>
+  </form>
+  <div id="avanz" hidden style="margin-top:14px">
+    <div class="av-testa"><b id="avFase">Ricerca in corso…</b><span id="avTempo"></span></div>
+    <div class="av-barra"><div id="avBar"></div></div>
+    <div id="avTesto" class="av-testo"></div>
+    <div id="avEsiti" class="av-esiti"></div>
+    <details style="margin-top:8px"><summary style="cursor:pointer;color:var(--muted);font-size:12px">Registro dettagliato</summary>
+      <pre id="logRicerca" style="max-height:200px;overflow:auto;background:#2b2a27;color:#eee;font-size:11px;padding:8px;border-radius:8px;white-space:pre-wrap"></pre></details>
+  </div>
+  <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+    <button type="button" onclick="testConnessione()">📡 Prova la connessione alle fonti</button>
+    <div id="testRis" class="av-esiti"></div>
+  </div>
+</dialog>
+<div id="pillRicerca" class="pill-ricerca" hidden onclick="document.getElementById('dlgRicerca').showModal()">
+  <span class="girella"></span><span id="pillTesto">Ricerca in corso…</span><div class="pill-barra"><div id="pillBar"></div></div>
+</div>
+<dialog id="dlgAntenati" style="width:96vw;max-width:1500px;height:92vh;padding:14px 18px">
+  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+    <h3 style="margin:0 10px 0 0">Portale Antenati</h3>
+    <span id="antLink"></span>
+    <span style="flex:1"></span>
+    <button onclick="document.getElementById('dlgAntenati').close()">Chiudi</button>
+  </div>
+  <div style="display:flex;gap:8px;margin:10px 0">
+    <input id="antUrl" placeholder="Incolla l'indirizzo del registro aperto sul portale (…/ark:/12657/an_ua…) o del manifest IIIF">
+    <button class="primario" onclick="caricaRegistro()">Apri registro</button>
+  </div>
+  <div style="display:grid;grid-template-columns:1.35fr 1fr;gap:14px;height:calc(100% - 96px)">
+    <div style="display:flex;flex-direction:column;min-height:0">
+      <div class="nota" id="antInfo">1) Cerca con i link qui sopra (per nome, o i registri del comune). 2) Copia l'indirizzo della pagina del registro e incollalo qui. 3) Sfoglia le pagine, trascrivi l'atto nel modulo a destra e salvalo nell'albero.</div>
+      <div style="display:flex;gap:6px;margin:6px 0;align-items:center">
+        <button onclick="pagina(-1)">◀</button><span id="antPag" style="min-width:120px;text-align:center"></span><button onclick="pagina(1)">▶</button>
+        <button onclick="zoom(1.25)">＋</button><button onclick="zoom(0.8)">－</button>
+        <a id="antApri" target="_blank" rel="noopener" style="margin-left:auto">apri l'immagine</a>
+      </div>
+      <div id="antVisore" style="flex:1;overflow:auto;background:#3a3833;border-radius:8px;min-height:0"><img id="antImg" style="width:100%;display:block" alt=""></div>
+      <div id="antMiniature" style="display:flex;gap:4px;overflow-x:auto;height:92px;margin-top:6px"></div>
+    </div>
+    <form id="formAtto" style="overflow:auto;padding-right:6px" onsubmit="event.preventDefault();salvaAtto()">
+      <div class="azioni" style="margin-top:0">
+        <button type="button" id="btnAI" hidden onclick="leggiAI()">✨ Leggi l'atto con AI</button>
+        <button type="button" onclick="document.getElementById('antIncolla').hidden=!document.getElementById('antIncolla').hidden">Incolla testo della scheda</button>
+      </div>
+      <div id="antIncolla" hidden>
+        <textarea id="antTesto" rows="4" placeholder="Incolla qui il testo della scheda di un nome trovato con «Cerca per nome» (righe tipo «Nome: …», «Padre: …»)"></textarea>
+        <button type="button" onclick="analizzaIncollato()" style="margin-top:4px">Compila dal testo</button>
+      </div>
+      <div class="due">
+        <div><label>Tipo di atto</label><select name="tipo" onchange="disegnaRuoli()"><option value="nascita">Nascita / battesimo</option><option value="matrimonio">Matrimonio</option><option value="morte">Morte / sepoltura</option></select></div>
+        <div><label>Numero atto</label><input name="numero_atto"></div>
+      </div>
+      <div class="due">
+        <div><label>Comune / parrocchia</label><input name="comune"></div>
+        <div><label>Data dell'atto</label><input name="data_atto" placeholder="1872-03-14"></div>
+      </div>
+      <div class="due">
+        <div><label>Data dell'evento (nascita, nozze, morte)</label><input name="data_evento"></div>
+        <div><label>Sesso del protagonista</label><select name="sesso_protagonista"><option value="">?</option><option value="M">M</option><option value="F">F</option></select></div>
+      </div>
+      <div id="antRuoli"></div>
+      <label>Note (parti incerte, annotazioni a margine)</label><textarea name="note" rows="2"></textarea>
+      <div class="nota" id="antAiNota" hidden style="margin-top:8px"></div>
+      <div class="azioni" style="justify-content:flex-end"><button class="primario">Salva l'atto nell'albero</button></div>
+    </form>
+  </div>
+</dialog>
+<dialog id="dlgFonti" style="width:min(760px,96vw)">
+  <div style="display:flex;justify-content:space-between;align-items:start;gap:10px"><div><h3 id="fontiTitolo">Dove cercare</h3><div class="nota" id="fontiNota"></div></div>
+  <button onclick="document.getElementById('dlgFonti').close()">Chiudi</button></div>
+  <div id="fontiLista" style="max-height:60vh;overflow:auto;margin-top:10px"></div>
+</dialog>
+<datalist id="elencoLuoghi"></datalist>
+<dialog id="dlgStessa">
+  <h3>È la stessa persona di…</h3>
+  <div class="nota">Unisce due schede (per esempio la stessa persona trovata su due siti, o un parente citato in un necrologio). Tutti i legami delle due schede verranno riuniti.</div>
+  <label>Cerca l'altra scheda</label>
+  <input id="stessaAltra" list="elencoTutti" placeholder="scrivi per cercare">
+  <datalist id="elencoTutti"></datalist>
+  <div class="azioni" style="justify-content:flex-end;margin-top:14px">
+    <button onclick="document.getElementById('dlgStessa').close()">Annulla</button>
+    <button class="primario" onclick="confermaStessa()">Unisci</button>
+  </div>
+</dialog>
+
+<script>
+const DATI_INCORPORATI = /*__DATI__*/null;
+const CHIAVE = "albero_genealogico_manuale";
+let DATI = DATI_INCORPORATI || {persone:[], genitori:[], coniugi:[], ipotesi:[], avvisi:[], fonti_manuali:{}};
+let MAN = JSON.parse(localStorage.getItem(CHIAVE) || '{"persone":[],"legami":[]}');
+let RADICE_PROVVISORIA = false, PROF = {}, RISOLVI = x => x, CONIUGI = [], P = {}, LEG = [], ALIAS = {}, RADICE = null, SEL = null, CERCA = "";
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const anno = d => (String(d || "").match(/\d{4}/) || [""])[0];
+const nomeDi = p => p ? `${p.nome || ""} ${p.cognome || ""}`.trim() || "(senza nome)" : "?";
+const classeConf = l => l.manuale && (l.confidenza ?? 1) >= 1 ? "manuale" : l.confidenza >= .8 ? "alta" : l.confidenza >= .5 ? "media" : "bassa";
+const pct = c => Math.round(c * 100) + "%";
+let SERVER = false;
+const salva = () => {
+  localStorage.setItem(CHIAVE, JSON.stringify(MAN));
+  if (SERVER) fetch("api/manuali", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(manInFile())})
+    .then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).errore || "HTTP " + r.status); avviso(""); })
+    .catch(e => avviso("Non riesco a salvare sul server (" + e.message + "). I dati restano in questo browser: usa «Scarica i tuoi dati» per non perderli."));
+  costruisci();
+};
+const nuovoId = () => "manuale:" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+
+// ------------------------------------------------------------------ modello dati
+function costruisci() {
+  P = {}; ALIAS = {}; LEG = [];
+  for (const p of DATI.persone) P[p.id] = {...p, nascita:{...(p.nascita||{})}, morte:{...(p.morte||{})}, fonti:[...(p.fonti||[])], note:[...(p.note||[])]};
+  // una scheda trovata può comparire tra le fonti di una scheda unita
+  const perFonte = {};
+  for (const p of Object.values(P)) for (const f of p.fonti) perFonte[f.id] = p.id;
+  const risolvi = id => { let x = id; for (let i = 0; i < 10 && ALIAS[x]; i++) x = ALIAS[x]; return P[x] ? x : (perFonte[x] || x); };
+  RISOLVI = risolvi;
+  for (const m of MAN.persone) {
+    const bersagli = [...new Set((m.stessa_di || []).map(risolvi).filter(id => P[id]))];
+    const bersaglio = bersagli[0];
+    for (const altro of bersagli.slice(1)) {   // unione di due schede trovate
+      const t = P[bersaglio], o = P[altro];
+      for (const k of ["nome","cognome","sesso"]) if (!t[k] && o[k]) t[k] = o[k];
+      for (const ev of ["nascita","morte"]) for (const k of ["data","luogo"]) if (!t[ev][k] && o[ev][k]) t[ev][k] = o[ev][k];
+      t.fonti.push(...o.fonti); t.note.push(...o.note); if (o.io) t.io = true; if (o.manuale) t.manuale = true;
+      ALIAS[altro] = bersaglio; delete P[altro];
+    }
+    if (bersaglio) {
+      ALIAS[m.id] = bersaglio;
+      const t = P[bersaglio];
+      for (const k of ["nome","cognome","sesso","foto"]) if (m[k]) t[k] = m[k];
+      for (const ev of ["nascita","morte"]) for (const k of ["data","luogo"]) if (m[ev]?.[k]) t[ev][k] = m[ev][k];
+      if (m.nota) t.note.push("Tua nota: " + m.nota);
+      t.fonti.push({fonte: m.fonte_atto ? "atto originale: " + m.fonte_atto : "inserito a mano", id:m.id, url:m.url});
+      t.manuale = true; if (m.io) t.io = true;
+    } else {
+      P[m.id] = {...m, nascita:{...(m.nascita||{})}, morte:{...(m.morte||{})}, fonti:[{fonte: m.fonte_atto ? "atto originale: " + m.fonte_atto : "inserito a mano", id:m.id, url:m.url}], note:m.nota ? ["Tua nota: " + m.nota] : [], manuale:true};
+    }
+  }
+  if (MAN.persone.some(m => m.io)) for (const p of Object.values(P)) if (!p.manuale) p.io = false;
+  const manuali = [];
+  for (const m of MAN.persone) for (const r of ["padre","madre"]) if (m[r]) manuali.push({figlio:m.id, genitore:m[r], ruolo:r});
+  manuali.push(...MAN.legami);
+  for (const l of manuali) {
+    const f = risolvi(l.figlio), g = risolvi(l.genitore);
+    if (P[f] && P[g] && f !== g && !LEG.some(x => x.manuale && x.figlio === f && x.genitore === g)) LEG.push({figlio:f, genitore:g, ruolo:l.ruolo, confidenza: l.confidenza ?? 1, manuale:true, motivi:[l.motivo || (l.atto ? "da " + l.atto : "inserito a mano")], principale:!LEG.some(x => x.manuale && x.figlio === f && x.ruolo === l.ruolo)});
+  }
+  for (const l of DATI.genitori) {
+    const f = risolvi(l.figlio), g = risolvi(l.genitore);
+    if (!P[f] || !P[g] || f === g) continue;
+    const giaManuale = LEG.some(x => x.manuale && x.figlio === f && x.ruolo === l.ruolo);
+    if (LEG.some(x => x.figlio === f && x.genitore === g)) continue;
+    LEG.push({...l, figlio:f, genitore:g, principale: l.principale && !giaManuale});
+  }
+  CONIUGI = [];
+  for (const c of (MAN.coniugi || [])) { const a = risolvi(c.a), b = risolvi(c.b); if (P[a] && P[b] && a !== b) CONIUGI.push({a, b, confidenza: c.confidenza ?? 1, manuale:true, motivo: c.atto ? "da " + c.atto : c.motivo || "inserito a mano"}); }
+  for (const c of (DATI.coniugi || [])) { const a = risolvi(c.a), b = risolvi(c.b); if (P[a] && P[b] && a !== b && !CONIUGI.some(x => (x.a === a && x.b === b) || (x.a === b && x.b === a))) CONIUGI.push({...c, a, b}); }
+  RADICE = (Object.values(P).find(p => p.io) || {}).id || null;
+  RADICE_PROVVISORIA = false;
+  if (!RADICE && !P[DATI.radice] && Object.keys(P).length) {
+    // non sei ancora nell'albero: parto dalla persona con più antenati noti (a parità, quella col cognome della famiglia)
+    const nAnt = id => { const v = new Set(), c = [id]; while (c.length) { const x = c.pop(); for (const l of LEG) if (l.figlio === x && l.principale && !v.has(l.genitore)) { v.add(l.genitore); c.push(l.genitore); } } return v.size; };
+    let best = null, bs = -1;
+    for (const p of Object.values(P)) { const sc = nAnt(p.id) * 10 + (PROF.cognome && p.cognome === PROF.cognome ? 1 : 0); if (sc > bs) { bs = sc; best = p.id; } }
+    if (bs >= 10) { RADICE = best; RADICE_PROVVISORIA = true; }
+  }
+  RADICE = RADICE || (P[DATI.radice] ? DATI.radice : null);
+  if (!SEL || !P[SEL]) SEL = RADICE;
+  document.getElementById("elencoTutti").innerHTML = Object.values(P)
+    .map(p => `<option value="${esc(nomeDi(p))} ${anno(p.nascita.data) ? "(" + anno(p.nascita.data) + ")" : ""} — ${esc(p.id)}">`).join("");
+  document.getElementById("elencoPersone").innerHTML = Object.values(P).filter(p => !p.manuale)
+    .map(p => `<option value="${esc(nomeDi(p))} ${anno(p.nascita.data) ? "(" + anno(p.nascita.data) + ")" : ""} — ${esc(p.id)}">`).join("");
+  PROF = DATI.profilo || PROF || {};
+  document.getElementById("titolo").firstChild.textContent = PROF.titolo || ("Albero " + (DATI.cognome ? "dei " + DATI.cognome : "genealogico"));
+  document.title = (PROF.titolo || "Albero genealogico") + (PROF.sottotitolo ? " · " + PROF.sottotitolo : "");
+  document.getElementById("btnFonti").hidden = !(PROF.fonti || []).length;
+  document.getElementById("sottotitolo").textContent = PROF.sottotitolo || "";
+  document.getElementById("elencoLuoghi").innerHTML = (PROF.luoghi_origine || []).map(l => `<option value="${esc(l)}">`).join("");
+  disegna(); pannello();
+}
+const genitoriDi = id => LEG.filter(l => l.figlio === id && l.principale);
+const figliDi = id => LEG.filter(l => l.genitore === id && l.principale);
+const fratelliDi = id => {
+  const gen = genitoriDi(id).map(l => l.genitore);
+  return [...new Set(LEG.filter(l => l.principale && gen.includes(l.genitore) && l.figlio !== id).map(l => l.figlio))];
+};
+
+// ------------------------------------------------------------------ disegno
+const W = 216, H = 84, GX = 26, GY = 92, TOP = 18;   // TOP: spazio per i pulsanti «+» sopra la scheda
+let vista = {x:0, y:0, k:1}, POS = {}, LIMITI = null;
+const iniziali = p => ((p.nome || "?")[0] + (p.cognome || "")[0] || "").toUpperCase();
+const anniDi = p => {
+  const n = anno(p.nascita.data), m = anno(p.morte.data);
+  if (!n && !m) return "date sconosciute";
+  return `${n ? (String(p.nascita.data).includes("~") ? "c. " : "") + n : "?"}${m ? " – " + m : n ? "" : ""}`;
+};
+const NOMI_GEN = ["", "Genitori", "Nonni", "Bisnonni", "Trisavoli"];
+
+function disegna() {
+  const mondo = document.getElementById("mondo"), vuoto = document.getElementById("vuoto");
+  const base = RADICE || SEL;
+  if (!base) {
+    mondo.innerHTML = ""; vuoto.hidden = false;
+    const cercato = (DATI.esiti || []).length;
+    vuoto.innerHTML = `<div style="max-width:480px;background:#fff;border-radius:18px;padding:28px 30px;box-shadow:var(--ombra);text-align:left"><div style="font:600 22px Georgia,serif;color:var(--accento);margin-bottom:8px">Inizia da te</div>
+      ${cercato && !DATI.persone.length ? `<p>La ricerca${DATI.cognome ? " di <b>" + esc(DATI.cognome) + "</b>" : ""} non ha trovato persone negli alberi pubblici (il riepilogo delle fonti è nel pannello a destra). Per un cognome raro è normale: gli alberi online coprono soprattutto famiglie già studiate da altri.</p>` : ""}
+      <p><b>1.</b> Aggiungi te stesso, poi i genitori e i nonni con le date e i luoghi che conosci.<br><b>2.</b> ${PROF.fonti ? `Apri 📍 <b>Fonti</b>: ci sono i registri già scelti per ${esc(PROF.sottotitolo || "la tua famiglia")} (FamilySearch, parrocchia, archivio comunale).` : `Con 📜 <b>Antenati</b> cerca gli atti dei nonni e bisnonni nel loro comune di nascita e trascrivili: ogni atto aggiunge una generazione.`}<br><b>3.</b> Rilancia la ricerca: verranno cercati anche i cognomi delle nonne e delle bisnonne.</p>
+      <button class="primario" onclick="apriForm({io:true})">＋ Aggiungi me stesso</button></div>`;
+    return;
+  }
+  vuoto.hidden = true;
+  // posizioni: le persone senza genitori noti ricevono una colonna; le altre stanno al centro dei loro genitori
+  const nodi = {}; let col = 0, ultimoFiglio = null, maxGen = 0;
+  const visita = (id, gen, figlio, visti) => {
+    if (visti.has(id) || nodi[id]) return nodi[id]?.x ?? null;
+    visti = new Set(visti).add(id);
+    const gs = genitoriDi(id);
+    const pad = gs.find(l => l.ruolo === "padre"), mad = gs.find(l => l.ruolo === "madre");
+    const xs = [];
+    for (const l of [pad, mad]) if (l) { const x = visita(l.genitore, gen + 1, id, visti); if (x != null) xs.push(x); }
+    let x;
+    if (xs.length === 2) x = (xs[0] + xs[1]) / 2;
+    else if (xs.length === 1) x = xs[0] + (pad ? 0.5 : -0.5) * 0;   // un solo genitore: sopra di lui
+    else { if (ultimoFiglio !== null && ultimoFiglio !== figlio) col += 0.35; x = col++; ultimoFiglio = figlio; }
+    nodi[id] = {id, gen, x, pad, mad, figlio};
+    maxGen = Math.max(maxGen, gen);
+    return x;
+  };
+  visita(base, 0, null, new Set());
+  POS = {};
+  for (const n of Object.values(nodi)) POS[n.id] = {cx: n.x * (W + GX), cy: (maxGen - n.gen) * (H + GY), n};
+  // percorso evidenziato: dalla persona selezionata fino a «io»
+  const percorso = new Set();
+  for (let x = SEL; x && nodi[x]; x = nodi[x].figlio) percorso.add(x);
+  const xsTutte = Object.values(POS).map(p => p.cx), minX = Math.min(...xsTutte) - 150, maxX = Math.max(...xsTutte) + W + 40;
+  let s = "";
+  // fasce delle generazioni
+  for (let g = 0; g <= maxGen; g++) {
+    const y = (maxGen - g) * (H + GY) - GY / 2 + 6;
+    if (g % 2) s += `<rect class="fascia" x="${minX - 40}" y="${y}" width="${maxX - minX + 80}" height="${H + GY}" rx="0"/>`;
+    const nome = g === 0 ? (RADICE_PROVVISORIA ? "" : "Tu") : NOMI_GEN[g] || `${g}ª generazione`;
+    s += `<text class="gen" x="${minX + 90}" y="${(maxGen - g) * (H + GY) + H / 2 + 2}" text-anchor="end">${nome}</text>`;
+    if (g > 4) s += `<text class="gen-sub" x="${minX + 90}" y="${(maxGen - g) * (H + GY) + H / 2 + 19}" text-anchor="end">prima di te</text>`;
+  }
+  // linee: dal genitore scendono, si uniscono a metà e arrivano sul figlio; anello tra i coniugi
+  const R = 14, etichette = [];
+  for (const n of Object.values(nodi)) {
+    const c = POS[n.id], x2 = c.cx + W / 2, y2 = c.cy, ym = c.cy - GY / 2;
+    const coppia = [n.pad, n.mad].filter(l => l && POS[l.genitore]);
+    for (const l of coppia) {
+      const p = POS[l.genitore], x1 = p.cx + W / 2, y1 = p.cy + H;
+      const sg = Math.sign(x2 - x1), d = Math.abs(x2 - x1);
+      const r = Math.min(R, d / 2);
+      const path = d < 1 ? `M${x1},${y1} V${y2}` :
+        `M${x1},${y1} V${ym - r} Q${x1},${ym} ${x1 + sg * r},${ym} H${x2 - sg * r} Q${x2},${ym} ${x2},${ym + r} V${y2}`;
+      const evid = percorso.has(n.id) && percorso.has(l.genitore);
+      s += `<path class="legame conf-${classeConf(l)} ${evid ? "evid" : ""}" d="${path}"><title>${esc(l.ruolo)} di ${esc(nomeDi(P[n.id]))}: ${l.manuale ? "dato tuo" : pct(l.confidenza)} — ${esc((l.motivi || []).join("; "))}</title></path>`;
+      if (!l.manuale) etichette.push({x: x1, y: y1 + 18, l});
+    }
+    if (coppia.length === 2) s += `<circle class="anello" cx="${x2}" cy="${ym}" r="6"><title>coppia</title></circle>`;
+  }
+  for (const e of etichette) {
+    const t = pct(e.l.confidenza), w = 8 + t.length * 7;
+    s += `<g><rect class="perc-fondo" x="${e.x - w / 2}" y="${e.y - 9}" width="${w}" height="18" rx="9"/><text class="perc" x="${e.x}" y="${e.y + 4}" text-anchor="middle" fill="var(--${classeConf(e.l)})">${t}</text></g>`;
+  }
+  // schede
+  for (const n of Object.values(nodi)) {
+    const p = P[n.id], {cx, cy} = POS[n.id];
+    const fonti = (p.fonti_indipendenti || []).filter(f => f !== "tuoi dati").length;
+    const fr = fratelliDi(n.id).length;
+    const segni = [fr ? `<span class="s-man" title="${fr} tra fratelli e sorelle: apri la scheda per vederli">👥 ${fr}</span>` : "", fonti > 1 ? `<span class="s-ok" title="Confermato da ${fonti} fonti indipendenti">✔ ${fonti}</span>` : "",
+      (p.conflitti || []).length ? `<span class="s-warn" title="${esc(p.conflitti.join("; "))}">⚠</span>` : "",
+      (p.fonti || []).some(f => /^atto/.test(f.fonte || "")) ? `<span class="s-man" title="Documentato da un atto originale">📜</span>` : ""].join("");
+    const luogo = p.nascita.luogo || p.morte.luogo || "";
+    const avatar = p.foto ? `<img src="${esc(p.foto)}" alt="">` : esc(iniziali(p));
+    s += `<foreignObject class="fo" x="${cx}" y="${cy - TOP}" width="${W}" height="${H + TOP}">
+      <div xmlns="http://www.w3.org/1999/xhtml" class="nodo ${SEL === n.id ? "sel" : ""}" style="position:relative;width:${W}px;height:${H + TOP}px">
+        ${!n.pad ? `<button class="aggiungi p" title="Aggiungi il padre" onclick="event.stopPropagation();aggiungiGenitore('${esc(n.id)}','padre')">+</button>` : ""}
+        ${!n.mad ? `<button class="aggiungi m" title="Aggiungi la madre" onclick="event.stopPropagation();aggiungiGenitore('${esc(n.id)}','madre')" style="color:var(--donna)">+</button>` : ""}
+        <div class="carta ${p.sesso || ""} ${p.io ? "io" : ""} ${SEL === n.id ? "sel" : ""}" onclick="seleziona('${esc(n.id)}')" title="${esc(nomeDi(p))}">
+          ${p.io ? `<span class="chip">Tu</span>` : ""}
+          <div class="avatar">${avatar}</div>
+          <div class="testo"><div class="nome">${esc(p.nome || "(senza nome)")}</div><div class="cognome">${esc(p.cognome || "")}</div>
+            <div class="date"><span>${esc(anniDi(p))}</span><span class="segni">${segni}</span></div>${luogo ? `<div class="luogo">${esc(luogo)}</div>` : ""}</div>
+        </div></div></foreignObject>`;
+  }
+  mondo.innerHTML = s;
+  let info = document.getElementById("infoRadice");
+  if (!info) { info = document.createElement("div"); info.id = "infoRadice"; info.className = "info-radice"; document.getElementById("vista").appendChild(info); }
+  info.hidden = !RADICE_PROVVISORIA;
+  if (RADICE_PROVVISORIA) info.innerHTML = `Non sei ancora nell'albero: per ora in fondo c'è <b>${esc(nomeDi(P[RADICE]))}</b>. Collegati con «＋ Figlio/a» dalla sua scheda (e poi i tuoi genitori), oppure <a href="#" onclick="apriForm({io:true});return false">aggiungi te stesso</a>.`;
+  document.getElementById("sottotitolo").textContent = (PROF.sottotitolo ? PROF.sottotitolo + " · " : "") + `${Object.keys(nodi).length} antenati sulla tua linea · ${maxGen + 1} generazioni · ${Object.keys(P).length} persone trovate`;
+  LIMITI = {x: minX - 10, y: -TOP - 20, w: maxX - minX, h: maxGen * (H + GY) + H + TOP + 40};
+  if (!disegna.fatto) {
+    centra();
+    // se l'albero intero diventerebbe troppo piccolo, parti da te con i nonni ben leggibili
+    if (vista.k < 0.55) centraSu(base, 0.82, innerWidth <= 860 ? 0.5 : 0.75, false);
+    disegna.fatto = true;
+  }
+}
+function applicaVista(anima) {
+  const m = document.getElementById("mondo");
+  m.classList.toggle("anima", !!anima);
+  m.setAttribute("transform", `translate(${vista.x},${vista.y}) scale(${vista.k})`);
+}
+const areaUtile = () => {
+  const r = document.getElementById("svg").getBoundingClientRect(), stretto = innerWidth <= 860;
+  return {w: r.width, h: r.height, top: stretto ? 110 : 84, bottom: stretto ? 20 : 70};
+};
+function centra(anima) {
+  if (!LIMITI) return;
+  const a = areaUtile(), b = LIMITI;
+  vista.k = Math.min(1.1, (a.w - 40) / b.w, (a.h - a.top - a.bottom) / b.h);
+  vista.k = Math.max(vista.k, 0.12);
+  vista.x = (a.w - b.w * vista.k) / 2 - b.x * vista.k;
+  vista.y = a.top + (a.h - a.top - a.bottom - b.h * vista.k) / 2 - b.y * vista.k;
+  applicaVista(anima);
+}
+function centraSu(id, fy, k, anima = true) {
+  if (!id || !POS[id]) return centra(true);
+  const a = areaUtile(), p = POS[id];
+  vista.k = k ?? Math.max(vista.k, innerWidth <= 860 ? 0.7 : 0.9);
+  fy ??= innerWidth <= 860 ? 0.4 : 0.55;
+  vista.x = a.w / 2 - (p.cx + W / 2) * vista.k;
+  vista.y = a.top + (a.h - a.top - a.bottom) * fy - (p.cy + H / 2) * vista.k;
+  applicaVista(anima);
+}
+function zoomA(f, mx, my) {
+  const a = areaUtile(); mx ??= a.w / 2; my ??= a.h / 2;
+  const k = Math.max(0.08, Math.min(3, vista.k * f)); f = k / vista.k;
+  vista.x = mx - (mx - vista.x) * f; vista.y = my - (my - vista.y) * f; vista.k = k;
+  applicaVista(false);
+}
+function trovaPersona(inp) {
+  const id = (inp.value.match(/— (.+)$/) || [])[1];
+  if (!id || !P[id]) return;
+  inp.value = ""; inp.blur();
+  seleziona(id); centraSu(id);
+}
+(() => {
+  const v = document.getElementById("vista"), punti = new Map(); let tr = null, pizzico = null, mosso = false;
+  v.addEventListener("pointerdown", e => {
+    // niente trascinamento sopra pulsanti, campi e riquadri: altrimenti il clic andrebbe perso
+    if (e.target.closest(".carta,.aggiungi,.barra,.legenda,.controlli,.vuoto,.avviso,button,a,input,label,select,textarea,summary")) return;
+    v.setPointerCapture(e.pointerId); punti.set(e.pointerId, {x:e.clientX, y:e.clientY}); mosso = false;
+    if (punti.size === 1) { tr = {x:e.clientX - vista.x, y:e.clientY - vista.y}; v.classList.add("trascina"); }
+    if (punti.size === 2) { const [a, b] = [...punti.values()]; pizzico = {d: Math.hypot(a.x - b.x, a.y - b.y), k: vista.k}; tr = null; }
+  });
+  v.addEventListener("pointermove", e => {
+    if (!punti.has(e.pointerId)) return;
+    punti.set(e.pointerId, {x:e.clientX, y:e.clientY}); mosso = true;
+    if (pizzico && punti.size === 2) {
+      const [a, b] = [...punti.values()], r = v.getBoundingClientRect();
+      zoomA(pizzico.k * Math.hypot(a.x - b.x, a.y - b.y) / pizzico.d / vista.k, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
+    } else if (tr) { vista.x = e.clientX - tr.x; vista.y = e.clientY - tr.y; applicaVista(false); }
+  });
+  const fine = e => {
+    punti.delete(e.pointerId);
+    if (punti.size < 2) pizzico = null;
+    if (!punti.size) { tr = null; v.classList.remove("trascina"); }
+    if (!mosso && !punti.size && e.target.closest && e.target.closest("svg") && innerWidth <= 860) document.getElementById("pannello").classList.remove("aperto");
+  };
+  v.addEventListener("pointerup", fine); v.addEventListener("pointercancel", fine);
+  v.addEventListener("wheel", e => {
+    if (e.target.closest(".barra,.legenda,.controlli")) return;
+    e.preventDefault(); const r = v.getBoundingClientRect();
+    zoomA(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
+  }, {passive:false});
+  v.addEventListener("dblclick", e => { if (!e.target.closest(".carta,.barra,.controlli")) { const r = v.getBoundingClientRect(); zoomA(1.6, e.clientX - r.left, e.clientY - r.top); } });
+})();
+
+// ------------------------------------------------------------------ pannello
+function seleziona(id) {
+  SEL = id; disegna(); pannello();
+  const a = document.getElementById("pannello"); a.classList.add("aperto"); a.scrollTop = 0;
+}
+function pannello() {
+  const el = document.getElementById("pannello"); let h = "";
+  const p = P[SEL];
+  if (p) {
+    h += `<button class="chiudi-pannello" onclick="document.getElementById('pannello').classList.remove('aperto')">✕</button>
+      <div class="scheda-testa"><div class="avatar" style="background:var(--${p.sesso === "M" ? "uomo" : p.sesso === "F" ? "donna" : "neutro"})">${p.foto ? `<img src="${esc(p.foto)}" alt="">` : esc(iniziali(p))}</div>
+      <div><h2>${esc(nomeDi(p))}</h2><small>${esc(anniDi(p))}${p.io ? " · sei tu" : ""}${POS[SEL] ? ` · <a href="#" onclick="centraSu('${esc(SEL)}');return false">mostra nell'albero</a>` : " · non è sulla tua linea diretta"}</small></div></div>`;
+    h += `<div class="riga"><span>Nascita</span><span>${esc([p.nascita.data, p.nascita.luogo].filter(Boolean).join(", ") || "—")}</span></div>`;
+    h += `<div class="riga"><span>Morte</span><span>${esc([p.morte.data, p.morte.luogo].filter(Boolean).join(", ") || "—")}</span></div>`;
+    if (p.significativita != null) h += `<div class="riga"><span>Significatività per il tuo albero</span><span><b>${p.significativita}</b>/100</span></div>`;
+    if ((p.fonti_indipendenti || []).length) h += `<div class="riga"><span>Fonti</span><span>${esc(p.fonti_indipendenti.join(", "))}</span></div>`;
+    if (p.confidenza_identita) h += `<div class="riga"><span>Schede unite (stessa persona)</span><span class="pill p-${classeConf({confidenza:p.confidenza_identita})}">${pct(p.confidenza_identita)}</span></div>`;
+    h += `<div class="azioni">
+      <button onclick="modifica('${esc(SEL)}')">Modifica / completa</button>
+      <button onclick="aggiungiGenitore('${esc(SEL)}','padre')">+ Padre</button>
+      <button onclick="aggiungiGenitore('${esc(SEL)}','madre')">+ Madre</button>
+      <button onclick="aggiungiFiglio('${esc(SEL)}')">+ Figlio/a</button>
+      <button onclick="document.getElementById('stessaAltra').value='';document.getElementById('dlgStessa').showModal()">È la stessa persona di…</button>
+      ${!p.io ? `<button onclick="sonoIo('${esc(SEL)}')">Sono io</button>` : ""}
+      ${p.manuale && P[SEL].fonti.length === 1 ? `<button onclick="elimina('${esc(SEL)}')">Elimina</button>` : ""}
+    </div>`;
+    const gs = LEG.filter(l => l.figlio === SEL);
+    if (gs.length) {
+      h += `<h2>Genitori</h2>`;
+      for (const l of gs.sort((a, b) => b.principale - a.principale)) h += rigaLegame(l, l.genitore, l.ruolo + (l.principale ? "" : " (alternativa)"));
+    }
+    const fr = fratelliDi(SEL);
+    if (fr.length) h += `<h2>Fratelli e sorelle (${fr.length})</h2>` + fr.map(id => `<div class="riga"><span><a href="#" onclick="seleziona('${esc(id)}');return false">${esc(nomeDi(P[id]))}</a> <small style="color:var(--muted)">${esc(anniDi(P[id]))}</small><br><small style="color:var(--muted)">${esc((P[id].note || [])[0] || "")}</small></span></div>`).join("");
+    const fs = LEG.filter(l => l.genitore === SEL);
+    if (fs.length) { h += `<h2>Figli</h2>`; for (const l of fs) h += rigaLegame(l, l.figlio, "figlio/a"); }
+    const cs = CONIUGI.filter(c => c.a === SEL || c.b === SEL);
+    if (cs.length) { h += `<h2>Coniugi</h2>`; for (const c of cs) h += rigaLegame({...c, motivi:[c.motivo]}, c.a === SEL ? c.b : c.a, "coniuge"); }
+    const ip = (DATI.ipotesi || []).filter(x => x.figlio === SEL && P[x.candidato]);
+    if (ip.length && !gs.some(l => l.ruolo === "padre" && l.principale && l.manuale)) {
+      h += `<h2>Ipotesi deboli: possibile padre</h2><div class="nota">Solo indizi (cognome, età, luogo, nomi ricorrenti). Conferma solo se hai un riscontro.</div>`;
+      for (const x of ip.slice(0, 6)) h += `<div class="riga"><span><a href="#" onclick="seleziona('${esc(x.candidato)}');return false">${esc(nomeDi(P[x.candidato]))}</a> <small>${esc(anno(P[x.candidato].nascita.data))}</small><br><small style="color:var(--muted)">${esc(x.motivi.join("; "))}</small></span><span><span class="pill p-bassa">${pct(x.confidenza)}</span><br><button style="margin-top:4px;padding:2px 8px" onclick="collega('${esc(SEL)}','${esc(x.candidato)}','padre')">Conferma</button></span></div>`;
+    }
+    if ((p.versioni || []).length > 1) {
+      h += `<h2>Confronto fonti</h2>`;
+      if ((p.conflitti || []).length) h += p.conflitti.map(c => `<div class="nota" style="margin-bottom:5px;background:#f8e3df">⚠ ${esc(c)}</div>`).join("");
+      h += `<div style="overflow-x:auto"><table style="font-size:12px;border-collapse:collapse;width:100%"><tr style="color:var(--muted);text-align:left"><th>Fonte</th><th>Nome</th><th>Nascita</th><th>Morte</th></tr>` +
+        p.versioni.map(v => `<tr style="border-top:1px solid #eee6d6"><td>${v.url ? `<a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.fonte)}</a>` : esc(v.fonte)}</td><td>${esc(v.nome)}</td><td>${esc([v.nascita.data, v.nascita.luogo].filter(Boolean).join(", "))}</td><td>${esc([v.morte.data, v.morte.luogo].filter(Boolean).join(", "))}</td></tr>`).join("") + `</table></div>`;
+    }
+    if (p.note.length) h += `<h2>Note</h2>` + p.note.map(n => `<div class="nota" style="margin-bottom:6px">${esc(n)}</div>`).join("");
+    h += `<h2>Fonti</h2>` + p.fonti.map(f => `<div class="riga"><span>${esc(f.fonte)}</span>${f.url ? `<a href="${esc(f.url)}" target="_blank" rel="noopener">apri</a>` : ""}</div>`).join("");
+  }
+  h += `<h2>Persone trovate (${Object.keys(P).length})</h2>
+    <input placeholder="cerca nome, anno, luogo…" value="${esc(CERCA)}" oninput="CERCA=this.value;elenco()">
+    <div class="lista" id="elenco" style="margin-top:6px"></div>
+    <div class="nota" style="margin-top:6px">Clicca una persona per vederla e collegarla. Se una persona trovata sei tu o un tuo parente, aprila e usa «Sono io» o «Modifica / completa».</div>`;
+  const ril = (DATI.rilevanti || []).map(r => ({...r, id: RISOLVI(r.id)})).filter((r, i, a) => P[r.id] && a.findIndex(x => x.id === r.id) === i);
+  if (ril.length) h += `<h2>Dati più significativi</h2><div class="nota">Persone ordinate per importanza nel tuo albero: antenati diretti, confermati da più fonti indipendenti, documentati da atti originali. ⚠ = fonti in disaccordo.</div><div class="lista" style="margin-top:6px">` +
+    ril.slice(0, 25).map(r => `<div onclick="seleziona('${esc(r.id)}')"><b>${esc(nomeDi(P[r.id]))}</b> <span class="pill p-${r.punteggio >= 60 ? "alta" : r.punteggio >= 35 ? "media" : "bassa"}">${r.punteggio}</span> ${r.conflitti.length ? "⚠" : ""}<br><small style="color:var(--muted)">${esc(r.motivi.join("; "))}</small></div>`).join("") + `</div>`;
+  const diversi = new Set((MAN.diversi || []).map(d => d.join("|")));
+  const dop = (DATI.possibili_doppioni || []).map(d => ({...d, a: RISOLVI(d.a), b: RISOLVI(d.b)}))
+    .filter(d => P[d.a] && P[d.b] && d.a !== d.b && !diversi.has([d.a, d.b].sort().join("|")));
+  if (dop.length) h += `<h2>Possibili doppioni da verificare (${dop.length})</h2><div class="nota">Schede molto simili che l'analisi non ha unito da sola. Se sono la stessa persona, uniscile: i loro legami si sommano.</div>` +
+    dop.slice(0, 15).map(d => `<div class="riga"><span><a href="#" onclick="seleziona('${esc(d.a)}');return false">${esc(nomeDi(P[d.a]))}</a> ${esc(anno(P[d.a].nascita.data))} ↔ <a href="#" onclick="seleziona('${esc(d.b)}');return false">${esc(nomeDi(P[d.b]))}</a> ${esc(anno(P[d.b].nascita.data))}<br><small style="color:var(--muted)">${esc(d.motivi.join("; "))}</small></span><span><span class="pill p-${d.confidenza >= .5 ? "media" : "bassa"}">${pct(d.confidenza)}</span><br><button style="margin-top:4px;padding:2px 8px" onclick="unisci('${esc(d.a)}','${esc(d.b)}')">Unisci</button><br><button style="margin-top:4px;padding:2px 8px" onclick="nonUnire('${esc(d.a)}','${esc(d.b)}')">Diversi</button></span></div>`).join("");
+  if ((DATI.avvisi || []).length) h += `<h2>Avvisi dell'analisi</h2>` + DATI.avvisi.slice(0, 30).map(a => `<div class="nota" style="margin-bottom:5px">${esc(a)}</div>`).join("");
+  if ((DATI.esiti || []).length) {
+    const tot = DATI.esiti.reduce((a, e) => a + (e.trovati || 0), 0);
+    h += `<h2>Ultima ricerca: fonti consultate</h2>${(DATI.varianti || []).length ? `<div class="nota" style="margin-bottom:6px">Cercate anche le varianti: ${esc(DATI.varianti.join(", "))}</div>` : ""}` +
+      DATI.esiti.map(e => `<div class="riga"><span>${esc(e.fonte)}<br><small style="color:var(--muted)">${esc(e.richiesta)}</small></span><span>${e.errore ? `<span class="pill p-bassa" title="${esc(e.errore)}">errore</span>` : `<span class="pill p-${e.trovati ? "alta" : "manuale"}" style="${e.trovati ? "" : "background:#b9b1a3"}">${e.trovati}</span>`}</span></div>`).join("");
+    if (DATI.esiti.every(e => e.errore)) h += `<div class="nota" style="background:#f8e5e1;margin-top:6px">Nessuna fonte ha risposto: il server non riesce a uscire su Internet (proxy, firewall o DNS del container).</div>`;
+    else if (!tot) h += `<div class="nota" style="margin-top:6px">Le fonti hanno risposto ma non conoscono questo cognome. Parti dai tuoi dati e dagli atti del Portale Antenati.</div>`;
+  }
+  if ((DATI.menzioni || []).length) h += `<h2>Menzioni da leggere (${DATI.menzioni.length})</h2><div class="nota">Pagine e documenti che citano il cognome: aprili e, se trovi un parente, aggiungilo con «＋ Persona».</div>` +
+    DATI.menzioni.slice(0, 40).map(m => `<div class="riga"><span><a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.titolo || m.url)}</a><br><small style="color:var(--muted)">${esc(m.fonte)}${m.estratto ? " · " + esc(m.estratto) : ""}</small></span></div>`).join("");
+  const fm = Object.entries(DATI.fonti_manuali || {});
+  if (fm.length) h += `<h2>Da cercare a mano</h2><div class="nota">Questi siti non permettono la raccolta automatica. Quello che trovi lo inserisci qui con «Aggiungi persona».</div>` + fm.map(([n, u]) => `<div class="riga"><a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}</a></div>`).join("");
+  h += `<h2>Come leggere l'albero</h2><div class="nota">${esc(DATI.nota || "Le parentele ricavate automaticamente sono ipotesi con un grado di confidenza: verificale sugli atti originali.")} I dati che inserisci tu (bordo blu) valgono 100% e restano salvati in questo browser: usa «Scarica dati manuali» per conservarli e per guidare la prossima ricerca.</div>`;
+  el.innerHTML = h; elenco();
+}
+function rigaLegame(l, altro, cosa) {
+  const c = classeConf(l);
+  return `<div class="riga"><span><small style="color:var(--muted)">${esc(cosa)}</small><br><a href="#" onclick="seleziona('${esc(altro)}');return false">${esc(nomeDi(P[altro]))}</a><br><small style="color:var(--muted)">${esc((l.motivi || []).join("; "))}</small></span><span class="pill p-${c}">${l.manuale && (l.confidenza ?? 1) >= 1 ? "tuo" : pct(l.confidenza)}</span></div>`;
+}
+function elenco() {
+  const q = CERCA.toLowerCase(), el = document.getElementById("elenco"); if (!el) return;
+  const ps = Object.values(P).filter(p => !q || `${nomeDi(p)} ${p.nascita.data || ""} ${p.nascita.luogo || ""}`.toLowerCase().includes(q))
+    .sort((a, b) => (a.cognome || "").localeCompare(b.cognome || "") || (anno(a.nascita.data) || "9999").localeCompare(anno(b.nascita.data) || "9999"));
+  el.innerHTML = ps.slice(0, 400).map(p => `<div onclick="seleziona('${esc(p.id)}')">${p.manuale ? "✎ " : ""}<b>${esc(nomeDi(p))}</b> <small style="color:var(--muted)">${esc([anno(p.nascita.data), p.nascita.luogo].filter(Boolean).join(", "))}</small></div>`).join("") || `<div style="color:var(--muted)">Nessuna persona.</div>`;
+}
+
+// ------------------------------------------------------------------ inserimento manuale
+let azioneForm = null;
+function apriForm(pref = {}, titolo = "Aggiungi persona", nota = "", dopo = null) {
+  if (!("cognome" in pref) && PROF.cognome && !pref.nome) pref = {...pref, cognome: PROF.cognome};
+  const f = document.getElementById("form"); f.reset();
+  document.getElementById("dlgTitolo").textContent = titolo;
+  const n = document.getElementById("dlgNota"); n.hidden = !nota; n.textContent = nota;
+  for (const [k, v] of Object.entries({nome:pref.nome, cognome:pref.cognome, sesso:pref.sesso, nascita_data:pref.nascita?.data, nascita_luogo:pref.nascita?.luogo, morte_data:pref.morte?.data, morte_luogo:pref.morte?.luogo, nota:pref.nota, foto:pref.foto}))
+    if (v) f.elements[k].value = v;
+  f.elements.io.checked = !!pref.io;
+  f.elements.stessa.parentElement.hidden = false;
+  f.elements.stessa.previousElementSibling.hidden = !!pref.nascondiStessa;
+  f.elements.stessa.hidden = !!pref.nascondiStessa;
+  azioneForm = dopo;
+  document.getElementById("dlg").showModal();
+}
+document.getElementById("dlg").addEventListener("close", () => {
+  const d = document.getElementById("dlg"), f = document.getElementById("form");
+  if (d.returnValue !== "ok") return;
+  const e = f.elements, m = {
+    id:nuovoId(), nome:e.nome.value.trim(), cognome:e.cognome.value.trim(), sesso:e.sesso.value,
+    nascita:{data:e.nascita_data.value.trim() || null, luogo:e.nascita_luogo.value.trim() || null},
+    morte:{data:e.morte_data.value.trim() || null, luogo:e.morte_luogo.value.trim() || null},
+    nota:e.nota.value.trim() || undefined, foto:e.foto.value.trim() || undefined,
+  };
+  if (e.io.checked) { m.io = true; MAN.persone.forEach(x => delete x.io); }
+  const stessa = (e.stessa.value.match(/— (.+)$/) || [])[1];
+  if (stessa && P[stessa]) m.stessa_di = [stessa];
+  MAN.persone.push(m);
+  if (azioneForm) azioneForm(m);
+  SEL = m.stessa_di ? m.stessa_di[0] : m.id;
+  salva();
+});
+function aggiungiGenitore(id, ruolo) {
+  const p = P[id];
+  apriForm({sesso: ruolo === "padre" ? "M" : "F", cognome: ruolo === "padre" ? p.cognome : ""},
+    `Aggiungi ${ruolo} di ${nomeDi(p)}`, "Se è una persona già trovata in rete, sceglila nel campo «È la stessa persona di…».",
+    m => MAN.legami.push({figlio:id, genitore:m.id, ruolo}));
+}
+function aggiungiFiglio(id) {
+  const p = P[id];
+  apriForm({cognome: p.sesso === "M" ? p.cognome : ""}, `Aggiungi figlio/a di ${nomeDi(p)}`, "",
+    m => MAN.legami.push({figlio:m.id, genitore:id, ruolo: p.sesso === "F" ? "madre" : "padre"}));
+}
+function modifica(id) {
+  const p = P[id];
+  apriForm({...p, nota:"", nascondiStessa:true}, `Modifica ${nomeDi(p)}`, "Le tue correzioni si sovrappongono ai dati trovati (che restano tra le fonti).",
+    m => { m.stessa_di = [id]; });
+}
+function collega(figlio, genitore, ruolo) { MAN.legami.push({figlio, genitore, ruolo}); salva(); }
+function sonoIo(id) {
+  MAN.persone.forEach(x => delete x.io);
+  MAN.persone.push({id:nuovoId(), stessa_di:[id], io:true}); SEL = id; disegna.fatto = false; salva();
+}
+function elimina(id) {
+  MAN.persone = MAN.persone.filter(x => x.id !== id);
+  MAN.legami = MAN.legami.filter(l => l.figlio !== id && l.genitore !== id);
+  SEL = null; salva();
+}
+function avviso(testo) {
+  let el = document.getElementById("avviso");
+  if (!el) { el = document.createElement("div"); el.id = "avviso"; el.className = "avviso"; document.getElementById("vista").appendChild(el); }
+  el.hidden = !testo; el.textContent = testo;
+}
+// formato letto da analisi.py --io e raccolta.py --io
+function manInFile() {
+  const usati = new Set();
+  const persone = MAN.persone.map(m => {
+    const o = {...m};
+    MAN.legami.forEach((l, i) => { if (l.figlio === m.id && !o[l.ruolo]) { o[l.ruolo] = l.genitore; usati.add(i); } });
+    return o; });
+  return {persone, legami: MAN.legami.filter((l, i) => !usati.has(i)), coniugi: MAN.coniugi || [], diversi: MAN.diversi || [], salvato: new Date().toISOString()};
+}
+function fileInMan(j) {
+  const legami = [...(j.legami || [])], persone = (j.persone || []).map(p => ({...p}));
+  for (const p of persone) for (const r of ["padre","madre"]) if (p[r]) { legami.push({figlio:p.id, genitore:p[r], ruolo:r, ...(p.fonte_atto ? {atto:p.fonte_atto} : {})}); delete p[r]; }
+  return {persone, legami, coniugi: j.coniugi || [], diversi: j.diversi || []};
+}
+function apriFonti() {
+  document.getElementById("fontiTitolo").textContent = "Dove cercare: " + (PROF.titolo || "").replace(/^Albero (dei |di )?/, "") + (PROF.sottotitolo ? " " + PROF.sottotitolo : "");
+  document.getElementById("fontiNota").textContent = PROF.nota_luoghi || "";
+  const gruppi = {};
+  for (const f of PROF.fonti || []) (gruppi[f.gruppo || "Fonti"] ||= []).push(f);
+  let s = Object.entries(gruppi).map(([g, fs]) => `<h2 style="font:600 15px Georgia,serif;color:var(--accento);margin:14px 0 6px">${esc(g)}</h2>` +
+    fs.map(f => `<div class="riga sx"><span><a href="${esc(f.url)}" target="_blank" rel="noopener"><b>${esc(f.nome)}</b> ↗</a><br><small style="color:var(--muted)">${esc(f.descrizione || "")}</small></span></div>`).join("")).join("");
+  const ar = PROF.archivio;
+  if (ar) s += `<h2 style="font:600 15px Georgia,serif;color:var(--accento);margin:16px 0 6px">Scrivi all'${esc(ar.nome)}</h2>
+    <div class="nota">${esc(ar.nota || "")}</div>
+    <div class="riga sx"><span>Archivio storico: <a href="mailto:${esc(ar.email)}">${esc(ar.email)}</a>${ar.email_stato_civile ? `<br>Stato civile: <a href="mailto:${esc(ar.email_stato_civile)}">${esc(ar.email_stato_civile)}</a>` : ""}</span></div>
+    <label>Testo pronto da completare e inviare</label><textarea id="modelloEmail" rows="9">${esc(ar.modello_email || "")}</textarea>
+    <div class="azioni"><button onclick="navigator.clipboard.writeText(document.getElementById('modelloEmail').value).then(() => this.textContent = '✓ Copiato')">Copia il testo</button>
+    <a class="btn" href="mailto:${esc(ar.email)}?subject=${encodeURIComponent((ar.modello_email || "").split("\n")[0].replace(/^Oggetto: /, ""))}&body=${encodeURIComponent((ar.modello_email || "").split("\n").slice(2).join("\n"))}">Apri nel programma di posta</a></div>`;
+  document.getElementById("fontiLista").innerHTML = s;
+  document.getElementById("dlgFonti").showModal();
+}
+function unisci(a, b) { MAN.persone.push({id:nuovoId(), stessa_di:[a, b]}); salva(); }
+function nonUnire(a, b) { (MAN.diversi ||= []).push([a, b].sort()); salva(); }
+function confermaStessa() {
+  const altro = (document.getElementById("stessaAltra").value.match(/— (.+)$/) || [])[1];
+  if (!altro || !P[altro] || altro === SEL) return alert("Scegli una scheda dall'elenco.");
+  MAN.persone.push({id:nuovoId(), stessa_di:[SEL, altro]});
+  document.getElementById("dlgStessa").close(); salva();
+}
+function scaricaManuali() {
+  const out = manInFile();
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], {type:"application/json"}));
+  a.download = "dati_manuali.json"; a.click();
+}
+function caricaFile(inp) {
+  const f = inp.files[0]; if (!f) return;
+  f.text().then(t => {
+    const j = JSON.parse(t);
+    if (j.genitori) { DATI = j; }                      // albero.json prodotto da analisi.py
+    else if (j.persone) {                              // dati_manuali.json
+      MAN = fileInMan(j); disegna.fatto = false; SEL = null; return salva();
+    }
+    disegna.fatto = false; SEL = null; costruisci();
+  }).catch(e => alert("File non valido: " + e.message));
+  inp.value = "";
+}
+addEventListener("resize", () => { clearTimeout(window._rz); window._rz = setTimeout(() => { disegna.fatto = false; disegna(); }, 250); });
+
+// ------------------------------------------------------------------ Portale Antenati
+const RUOLI = {
+  nascita: [["protagonista","Neonato/a"],["padre","Padre"],["madre","Madre"]],
+  matrimonio: [["protagonista","Sposo"],["padre","Padre dello sposo"],["madre","Madre dello sposo"],["coniuge","Sposa"],["padre_coniuge","Padre della sposa"],["madre_coniuge","Madre della sposa"]],
+  morte: [["protagonista","Defunto/a"],["padre","Padre"],["madre","Madre"],["coniuge","Coniuge"]],
+};
+const CAMPI_P = [["nome","Nome"],["cognome","Cognome"],["eta","Età"],["professione","Professione"],["luogo_nascita","Luogo di nascita"],["data_nascita","Data di nascita"]];
+let REG = null, PAG = 0, ZOOM = 1, CONFIG = {};
+function apriAntenati() {
+  const io = Object.values(P).find(p => p.io) || {};
+  const cog = DATI.cognome || io.cognome || "";
+  fetch(`api/antenati/link?cognome=${encodeURIComponent(cog)}&luogo=${encodeURIComponent((DATI.ultima_ricerca || {}).luogo || "")}`).then(r => r.json()).then(l => {
+    document.getElementById("antLink").innerHTML = Object.entries(l).map(([n, u]) => `<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">${esc(n)} ↗</a>`).join(" ");
+  });
+  document.getElementById("btnAI").hidden = !CONFIG.ai;
+  if (!document.getElementById("antRuoli").innerHTML) disegnaRuoli();
+  document.getElementById("dlgAntenati").showModal();
+}
+function disegnaRuoli(valori = {}) {
+  const f = document.getElementById("formAtto"), tipo = f.elements.tipo.value;
+  document.getElementById("antRuoli").innerHTML = RUOLI[tipo].map(([r, titolo]) => `
+    <fieldset style="border:1px solid var(--line);border-radius:8px;margin-top:10px;padding:4px 10px 10px">
+      <legend style="font-weight:600;color:var(--accento)">${titolo}</legend>
+      <div class="due">${CAMPI_P.map(([k, l]) => `<div><label>${l}</label><input name="${r}.${k}" value="${esc(valori[r]?.[k] || "")}"></div>`).join("")}</div>
+      <label>È già nell'albero? (facoltativo: collega a una scheda esistente)</label><input name="${r}.collega" list="elencoTutti">
+    </fieldset>`).join("");
+}
+async function caricaRegistro() {
+  const url = document.getElementById("antUrl").value.trim(), info = document.getElementById("antInfo");
+  if (!url) return;
+  info.textContent = "Carico il registro…";
+  const r = await fetch("api/antenati/registro?url=" + encodeURIComponent(url)), j = await r.json();
+  if (!r.ok) { info.textContent = "Non riesco ad aprire il registro: " + j.errore + ". Prova a incollare l'indirizzo del manifest IIIF (lo trovi nel visualizzatore del portale)."; return; }
+  REG = j; PAG = 0;
+  info.innerHTML = `<b>${esc(j.titolo)}</b> · ${j.pagine.length} pagine<br><small>${esc(Object.entries(j.metadati).map(([k, v]) => k + ": " + v).join(" · ").slice(0, 300))}</small>`;
+  const comune = Object.entries(j.metadati).find(([k]) => /localit|comune/i.test(k));
+  if (comune) document.getElementById("formAtto").elements.comune.value = comune[1];
+  const tipo = Object.entries(j.metadati).find(([k]) => /tipolog/i.test(k));
+  if (tipo) { const t = tipo[1].toLowerCase(), f = document.getElementById("formAtto"); f.elements.tipo.value = /matrim/.test(t) ? "matrimonio" : /mort/.test(t) ? "morte" : "nascita"; disegnaRuoli(); }
+  document.getElementById("antMiniature").innerHTML = j.pagine.map((p, i) => `<img src="${esc(p.anteprima)}" loading="lazy" title="${esc(p.etichetta)}" style="height:88px;cursor:pointer;border:2px solid transparent;border-radius:4px" data-i="${i}" onclick="mostra(${i})">`).join("");
+  mostra(0);
+}
+function mostra(i) {
+  if (!REG) return;
+  PAG = Math.max(0, Math.min(REG.pagine.length - 1, i));
+  const p = REG.pagine[PAG];
+  document.getElementById("antImg").src = p.immagine;
+  document.getElementById("antApri").href = p.immagine;
+  document.getElementById("antPag").textContent = `${p.etichetta || "pagina"} (${PAG + 1}/${REG.pagine.length})`;
+  document.querySelectorAll("#antMiniature img").forEach(im => im.style.borderColor = +im.dataset.i === PAG ? "var(--accento)" : "transparent");
+}
+const pagina = d => mostra(PAG + d);
+function zoom(f) { ZOOM = Math.max(1, Math.min(6, ZOOM * f)); document.getElementById("antImg").style.width = (ZOOM * 100) + "%"; }
+async function leggiAI() {
+  if (!REG) return alert("Apri prima un registro e scegli la pagina.");
+  const nota = document.getElementById("antAiNota"); nota.hidden = false; nota.textContent = "Lettura dell'atto in corso (può richiedere un minuto)…";
+  const r = await fetch("api/antenati/leggi", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({immagine: REG.pagine[PAG].immagine})});
+  const j = await r.json();
+  if (!r.ok) { nota.textContent = "Errore: " + j.errore; return; }
+  const f = document.getElementById("formAtto");
+  if (RUOLI[j.tipo]) f.elements.tipo.value = j.tipo;
+  for (const k of ["numero_atto","comune","data_atto","data_evento","sesso_protagonista","note"]) if (j[k]) f.elements[k].value = j[k];
+  disegnaRuoli(j);
+  nota.textContent = `Trascrizione proposta dall'AI (affidabilità ${j.affidabilita}). Controlla ogni campo sull'immagine prima di salvare: i manoscritti antichi si leggono male anche per un esperto.`;
+}
+function analizzaIncollato() {
+  const t = document.getElementById("antTesto").value, f = document.getElementById("formAtto"), v = {protagonista:{}, padre:{}, madre:{}, coniuge:{}};
+  const data = s => { const m = s.match(/(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/); return m ? `${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}` : s.trim(); };
+  const divNome = s => { const w = s.trim().split(/\s+/); return w.length > 1 ? {nome: w.slice(0, -1).join(" "), cognome: w.at(-1)} : {nome: s.trim()}; };
+  for (const riga of t.split(/\n/)) {
+    const m = riga.match(/^\s*([^:\t]+)[:\t]\s*(.+)$/); if (!m) continue;
+    const k = m[1].toLowerCase(), val = m[2].trim();
+    if (/^cognome/.test(k)) v.protagonista.cognome = val;
+    else if (/^nome/.test(k)) v.protagonista.nome = val;
+    else if (/padre/.test(k)) Object.assign(v.padre, divNome(val));
+    else if (/madre/.test(k)) Object.assign(v.madre, divNome(val));
+    else if (/coniuge|marito|moglie|spos/.test(k)) Object.assign(v.coniuge, divNome(val));
+    else if (/sesso/.test(k)) f.elements.sesso_protagonista.value = /^f/i.test(val) ? "F" : "M";
+    else if (/tipo|evento|atto di/.test(k) && /nasc|matrim|mort/i.test(val)) f.elements.tipo.value = /matrim/i.test(val) ? "matrimonio" : /mort/i.test(val) ? "morte" : "nascita";
+    else if (/data/.test(k)) f.elements.data_evento.value = data(val);
+    else if (/luogo|comune|localit/.test(k)) f.elements.comune.value = val;
+    else if (/numero|n\. ?atto/.test(k)) f.elements.numero_atto.value = val;
+  }
+  disegnaRuoli(v);
+}
+function salvaAtto() {
+  const f = document.getElementById("formAtto"), e = f.elements, tipo = e.tipo.value;
+  const annoAtto = +anno(e.data_atto.value || e.data_evento.value) || null;
+  const descr = `Atto di ${tipo}${e.numero_atto.value ? " n. " + e.numero_atto.value : ""}${e.comune.value ? ", " + e.comune.value : ""}${e.data_atto.value || e.data_evento.value ? ", " + (e.data_atto.value || e.data_evento.value) : ""}`;
+  const url = REG ? (REG.galleria || REG.manifest) + (REG.pagine[PAG] ? `#${REG.pagine[PAG].etichetta || PAG + 1}` : "") : null;
+  const ids = {};
+  for (const [r] of RUOLI[tipo]) {
+    const g = k => (e[`${r}.${k}`]?.value || "").trim();
+    if (!g("nome") && !g("cognome") && !g("collega")) continue;
+    const eta = parseInt(g("eta"));
+    const m = {id: nuovoId(), nome: g("nome"), cognome: g("cognome"),
+      sesso: r === "protagonista" ? (tipo === "matrimonio" ? "M" : e.sesso_protagonista.value) : /padre/.test(r) ? "M" : /madre/.test(r) ? "F" : r === "coniuge" ? (tipo === "matrimonio" ? "F" : (e.sesso_protagonista.value === "M" ? "F" : e.sesso_protagonista.value === "F" ? "M" : "")) : "",
+      nascita: {data: g("data_nascita") || (eta && annoAtto ? `~${annoAtto - eta}` : null), luogo: g("luogo_nascita") || null},
+      morte: {data: null, luogo: null},
+      nota: descr + (g("professione") ? ` · professione: ${g("professione")}` : "") + (r === "protagonista" && e.note.value ? ` · ${e.note.value}` : ""),
+      url, fonte_atto: descr};
+    if (r === "protagonista" && tipo === "nascita") m.nascita = {data: e.data_evento.value || m.nascita.data, luogo: e.comune.value || m.nascita.luogo};
+    if (r === "protagonista" && tipo === "morte") m.morte = {data: e.data_evento.value || null, luogo: e.comune.value || null};
+    const coll = (g("collega").match(/— (.+)$/) || [])[1];
+    if (coll && P[coll]) m.stessa_di = [coll];
+    MAN.persone.push(m); ids[r] = m.id;
+  }
+  if (!ids.protagonista) return alert("Compila almeno il protagonista dell'atto.");
+  for (const [figlio, pad, mad] of [["protagonista","padre","madre"], ["coniuge","padre_coniuge","madre_coniuge"]]) {
+    if (!ids[figlio]) continue;
+    if (ids[pad]) MAN.legami.push({figlio: ids[figlio], genitore: ids[pad], ruolo: "padre", atto: descr});
+    if (ids[mad]) MAN.legami.push({figlio: ids[figlio], genitore: ids[mad], ruolo: "madre", atto: descr});
+  }
+  if (ids.coniuge) (MAN.coniugi ||= []).push({a: ids.protagonista, b: ids.coniuge, atto: descr});
+  if (ids.padre && ids.madre) (MAN.coniugi ||= []).push({a: ids.padre, b: ids.madre, atto: descr});
+  SEL = ids.protagonista; salva();
+  f.reset(); disegnaRuoli();
+  const nota = document.getElementById("antAiNota"); nota.hidden = false; nota.textContent = `Salvato: ${descr}. Puoi trascrivere un altro atto.`;
+}
+
+// ------------------------------------------------------------------ modalità server (Docker)
+async function caricaDalServer() {
+  const [a, m] = await Promise.all([fetch("api/albero").then(r => r.json()), fetch("api/manuali").then(r => r.json())]);
+  DATI = a; MAN = fileInMan(m);
+  localStorage.setItem(CHIAVE, JSON.stringify(MAN));
+}
+function apriRicerca() {
+  const f = document.getElementById("formRicerca"), u = DATI.ultima_ricerca || {};
+  for (const k of ["cognome","nome","luogo","dal","al","urls"]) f.elements[k].value = u[k] || (k === "cognome" ? DATI.cognome || "" : "");
+  document.getElementById("gedLista").textContent = (DATI.gedcom_caricati || []).length ? "(già caricati: " + DATI.gedcom_caricati.join(", ") + ")" : "";
+  document.getElementById("dlgRicerca").showModal();
+}
+document.getElementById("formRicerca").addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = e.target, corpo = Object.fromEntries(new FormData(f));
+  for (const file of document.getElementById("gedFile").files)
+    await fetch("api/gedcom?nome=" + encodeURIComponent(file.name), {method:"POST", body: await file.arrayBuffer()});
+  await fetch("api/manuali", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(manInFile())});
+  const r = await fetch("api/ricerca", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(corpo)});
+  if (r.status === 409) alert("C'è già una ricerca in corso.");
+  if (r.status === 400) return alert("Scrivi il cognome da cercare.");
+  document.getElementById("avanz").hidden = false;
+  document.getElementById("avanz").scrollIntoView({behavior: "smooth", block: "start"});
+  segui();
+});
+async function rianalizza() {
+  await fetch("api/manuali", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(manInFile())});
+  await fetch("api/rianalizza", {method:"POST"});
+  const d = document.getElementById("dlgRicerca"); if (!d.open) d.showModal();
+  segui();
+}
+function righeEsiti(esiti) {
+  return esiti.map(e => `<div class="riga"><span>${esc(e.fonte)} <small style="color:var(--muted)">· ${esc(e.richiesta)}</small>${e.errore ? `<br><small style="color:var(--bassa)">${esc(e.errore)}</small>` : ""}</span><span>${e.errore ? `<span class="pill p-bassa">errore</span>` : `<span class="pill p-${e.trovati ? "alta" : "manuale"}" style="${e.trovati ? "" : "background:#b9b1a3"}">${e.trovati} trovati</span>`}</span></div>`).join("");
+}
+async function segui() {
+  const btn = document.getElementById("btnAvvia"), box = document.getElementById("avanz"), dlg = document.getElementById("dlgRicerca");
+  box.hidden = false; btn.disabled = true;
+  let s;
+  try { s = await fetch("api/stato").then(r => r.json()); } catch (e) { return setTimeout(segui, 3000); }
+  const pr = s.progresso, barra = document.getElementById("avBar").parentElement;
+  const perc = !s.in_corso ? 100 : pr && pr.totale ? Math.min(97, Math.round(100 * (pr.passo - (s.fase.startsWith("analisi") ? 0 : 0.5)) / (pr.totale + 1))) : 0;
+  barra.classList.toggle("indet", s.in_corso && !pr);
+  document.getElementById("avBar").style.width = perc + "%";
+  document.getElementById("pillBar").style.width = perc + "%";
+  const sec = Math.round(((s.fine || Date.now() / 1000) - (s.inizio || Date.now() / 1000)));
+  document.getElementById("avTempo").textContent = (s.in_corso && pr ? `passo ${pr.passo} di ${pr.totale} · ` : "") + `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+  const totale = s.esiti.reduce((a, e) => a + (e.trovati || 0), 0), errori = s.esiti.filter(e => e.errore).length;
+  let fase = s.in_corso ? (pr ? `${pr.fonte}: ${pr.richiesta}` : "Avvio…") : s.errore ? "Ricerca interrotta" : "Ricerca completata";
+  document.getElementById("avFase").textContent = fase;
+  document.getElementById("avTesto").textContent = s.errore ? "Errore: " + s.errore
+    : s.in_corso ? (pr && pr.dettaglio ? pr.dettaglio + " · " : "") + `${totale} risultati finora`
+    : `${totale} risultati da ${s.esiti.length} interrogazioni` + (errori ? ` · ${errori} con errore` : "") + (errori && errori === s.esiti.length ? " — il server non raggiunge Internet: usa «Prova la connessione»" : "");
+  document.getElementById("avEsiti").innerHTML = righeEsiti(s.esiti.slice().reverse());
+  const log = document.getElementById("logRicerca"); log.textContent = s.log.join("\n"); log.scrollTop = log.scrollHeight;
+  const pill = document.getElementById("pillRicerca");
+  pill.hidden = !s.in_corso || dlg.open;
+  document.getElementById("pillTesto").textContent = `${fase} · ${perc}%`;
+  if (s.in_corso) return setTimeout(segui, 1200);
+  btn.disabled = false; pill.hidden = true;
+  if (!s.errore) { await caricaDalServer(); disegna.fatto = false; SEL = null; costruisci(); }
+}
+document.getElementById("dlgRicerca").addEventListener("close", () => { if (!document.getElementById("btnAvvia").disabled) return; document.getElementById("pillRicerca").hidden = false; });
+async function testConnessione() {
+  const el = document.getElementById("testRis");
+  el.innerHTML = `<div class="av-testo"><span class="girella" style="display:inline-block;vertical-align:middle"></span> Provo a raggiungere le fonti dal server…</div>`;
+  const j = await fetch("api/test-connessione").then(r => r.json()).catch(e => ({errore: e.message}));
+  if (j.errore) { el.textContent = "Il server non risponde: " + j.errore; return; }
+  const ko = j.risultati.filter(r => !r.ok).length;
+  el.innerHTML = j.risultati.map(r => `<div class="riga"><span>${r.ok ? "✅" : "❌"} ${esc(r.fonte)}${r.errore ? `<br><small style="color:var(--muted)">${esc(r.errore)}</small>` : ""}</span><span><small>${r.ms} ms</small></span></div>`).join("") +
+    `<div class="nota" style="margin-top:6px">${ko === 0 ? "Tutte le fonti sono raggiungibili: se la ricerca trova poco, è perché le fonti non conoscono il cognome." :
+      ko === j.risultati.length ? "Il server non raggiunge nessun sito. Se sei in una rete aziendale serve il proxy: avvia il container con -e HTTPS_PROXY=http://proxy:porta (vedi LEGGIMI, sezione Problemi)." :
+      "Alcune fonti non sono raggiungibili: le altre funzionano."}${Object.keys(j.proxy || {}).length ? "<br>Proxy in uso: " + esc(Object.entries(j.proxy).map(([k, v]) => k + "=" + v).join(", ")) : "<br>Nessun proxy configurato nel container."}</div>`;
+}
+(async () => {
+  if (location.protocol.startsWith("http") && !DATI_INCORPORATI) {
+    try {
+      await caricaDalServer(); SERVER = true;
+      CONFIG = await fetch("api/config").then(r => r.json()).catch(() => ({}));
+      if (CONFIG.scrivibile === false) avviso("Il server non può scrivere nella cartella dei dati (" + (CONFIG.dati || "/dati") + "): quello che inserisci non verrà salvato sul server. Vedi LEGGIMI, sezione Problemi.");
+      document.querySelectorAll(".solo-server").forEach(b => b.hidden = false);
+      const s = await fetch("api/stato").then(r => r.json());
+      if (s.in_corso) { document.getElementById("dlgRicerca").showModal(); segui(); }
+    } catch (e) { /* pagina aperta senza server: si lavora solo nel browser */ }
+  }
+  costruisci();
+  if (SERVER && location.hash.startsWith("#antenati")) {   // es. #antenati=<indirizzo del registro>
+    apriAntenati();
+    const u = decodeURIComponent(location.hash.split("=").slice(1).join("="));
+    if (u) { document.getElementById("antUrl").value = u; caricaRegistro(); }
+  } else if (SERVER && !DATI.persone.length && !MAN.persone.length) apriRicerca();
+})();
+</script>
+</body>
+</html>
