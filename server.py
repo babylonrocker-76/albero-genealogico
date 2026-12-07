@@ -35,6 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import antenati  # noqa: E402
 
 QUI = os.path.dirname(os.path.abspath(__file__))
+VERSIONE = "2026-12-07 · ricerca automatica v2"   # mostrata nella pagina: serve a capire se il container è aggiornato
 DATI = os.path.abspath(os.environ.get("DATI", os.path.join(QUI, "dati")))
 PORTA = int(os.environ.get("PORTA", "5050"))
 os.makedirs(os.path.join(DATI, "gedcom"), exist_ok=True)
@@ -169,7 +170,8 @@ def segna_attiva(fid):
 
 
 stato = {"in_corso": False, "famiglia": None, "fase": "", "log": [], "inizio": None, "fine": None, "errore": None,
-         "progresso": None, "esiti": [], "mirata": False, "pianificato": None}
+         "progresso": None, "esiti": [], "mirata": False, "pianificato": None, "storico": [],
+         "versione": "", "automatica": True}
 blocco = threading.Lock()
 _timer = {}   # id famiglia -> threading.Timer dell'aggiornamento automatico
 ATTESA_AGGIORNAMENTO = float(os.environ.get("ATTESA_AGGIORNAMENTO", "20"))   # secondi dopo l'ultima modifica
@@ -200,6 +202,7 @@ def pianifica_aggiornamento(fam_id, attesa=None):
             if stato.get("pianificato") == fam_id:
                 stato["pianificato"] = None
             return
+        print(f"Aggiornamento automatico: ricerca mirata sui nomi aggiunti ({fam_id})", flush=True)
         avvia(fam, par, mirata=True)
     t = threading.Timer(attesa, parti)
     t.daemon = True
@@ -247,6 +250,9 @@ def esegui(cmd, cwd=DATI):
 
 def lavoro(fam, parametri, solo_analisi, mirata=False):
     prof, f_prof, cart = fam["profilo"], fam["f_profilo"], fam["cartella"]
+    prima = len(leggi(fam["albero"], {}).get("persone", []))
+    _r = leggi(fam["raccolta"], {})
+    trovate_prima = len(_r.get("persone", [])) + len(_r.get("testi", []))
     try:
         if not solo_analisi:
             stato["fase"] = "ricerca mirata sui nomi aggiunti" if mirata else "raccolta in rete"
@@ -283,6 +289,25 @@ def lavoro(fam, parametri, solo_analisi, mirata=False):
     finally:
         stato["in_corso"] = False
         stato["fine"] = time.time()
+        dopo = len(leggi(fam["albero"], {}).get("persone", []))
+        _r = leggi(fam["raccolta"], {})
+        trovate_dopo = len(_r.get("persone", [])) + len(_r.get("testi", []))
+        es = stato.get("esiti") or []
+        voce = {"famiglia": fam["id"], "tipo": "analisi" if solo_analisi else "mirata" if mirata else "completa",
+                "inizio": stato["inizio"], "fine": stato["fine"], "errore": stato["errore"],
+                "richieste": [e["fonte"] + ": " + e["richiesta"] for e in es if e.get("stato") != "non attiva"][:30],
+                "interrogazioni": len(es), "trovati": sum(e.get("trovati") or 0 for e in es),
+                "con_errore": sum(1 for e in es if e.get("errore")), "persone_prima": prima, "persone_dopo": dopo,
+                "nuove_in_rete": max(0, trovate_dopo - trovate_prima),
+                "cercati": [] if solo_analisi else ((_r.get("questa_ricerca") or {}).get("nomi", []) + (_r.get("questa_ricerca") or {}).get("cognomi", []))[:20]}
+        stato["storico"] = ([voce] + stato["storico"])[:15]
+        print(f"Ricerca {voce['tipo']} finita: {voce['interrogazioni']} interrogazioni, {voce['trovati']} risultati, "
+              f"{voce['con_errore']} con errore, schede nuove dalla rete {voce['nuove_in_rete']}, persone nell'albero {prima} -> {dopo}" + (f" ERRORE: {stato['errore']}" if stato["errore"] else ""), flush=True)
+        try:
+            scrivi(os.path.join(fam["cartella"], "storico_ricerche.json"),
+                   ([voce] + leggi(os.path.join(fam["cartella"], "storico_ricerche.json"), []))[:50])
+        except OSError:
+            pass
 
 
 FONTI_TEST = [
@@ -409,7 +434,9 @@ class Gestore(BaseHTTPRequestHandler):
             return self.rispondi(200, leggi(self.fam()["manuali"], {"persone": [], "legami": []}))
         if u.path == "/api/config":
             return self.rispondi(200, {"ai": bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")),
-                                       "scrivibile": prova_scrittura(), "dati": DATI})
+                                       "scrivibile": prova_scrittura(), "dati": DATI, "versione": VERSIONE,
+                                       "automatica": THREAD_OK, "attesa": ATTESA_AGGIORNAMENTO,
+                                       "web": bool(os.environ.get("BRAVE_API_KEY"))})
         if u.path == "/api/antenati/link":
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             return self.rispondi(200, antenati.link_ricerca(q.get("cognome", ""), q.get("nome", ""), q.get("luogo", "")))
@@ -431,7 +458,9 @@ class Gestore(BaseHTTPRequestHandler):
         if u.path == "/api/test-connessione":
             return self.rispondi(200, test_connessione())
         if u.path == "/api/stato":
-            return self.rispondi(200, stato)
+            if not stato["storico"]:   # dopo un riavvio: lo storico salvato della famiglia aperta
+                stato["storico"] = leggi(os.path.join(self.fam()["cartella"], "storico_ricerche.json"), [])[:15]
+            return self.rispondi(200, dict(stato, versione=VERSIONE, automatica=THREAD_OK))
         if u.path == "/albero_offline.html":
             f = os.path.join(self.fam()["cartella"], "albero_offline.html")
             if os.path.exists(f):
@@ -456,6 +485,8 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.rispondi(500, {"errore": f"cartella dati non scrivibile: {e}"})
             if parse_qs(urlparse(self.path).query).get("aggiorna", ["1"])[0] != "0":
                 pianifica_aggiornamento(fam["id"])
+                print(f"Dati a mano salvati ({len(dati['persone'])} persone): aggiornamento automatico tra "
+                      f"{ATTESA_AGGIORNAMENTO:.0f} s" if THREAD_OK else "Dati a mano salvati (modalità ridotta: niente aggiornamento automatico)", flush=True)
             return self.rispondi(200, {"ok": True, "aggiornamento_tra": ATTESA_AGGIORNAMENTO if THREAD_OK else None})
         self.rispondi(404, {"errore": "non trovato"})
 
@@ -481,6 +512,18 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.rispondi(200, antenati.leggi_atto(p["immagine"], p.get("indicazioni", "")))
             except Exception as e:
                 return self.rispondi(502, {"errore": str(e)})
+        if u.path == "/api/aggiorna":
+            # «Cerca ora i nomi aggiunti»: ricerca mirata subito, senza aspettare
+            fam = self.fam()
+            if stato["in_corso"]:
+                pianifica_aggiornamento(fam["id"], 5)
+                return self.rispondi(200, {"ok": True, "in_coda": True})
+            if THREAD_OK:
+                pianifica_aggiornamento(fam["id"], 0.2)
+                return self.rispondi(200, {"ok": True})
+            par = leggi(fam["parametri"], {}) or parametri_profilo(fam["profilo"])
+            ok = avvia(fam, par, mirata=True)   # modalità ridotta: la richiesta aspetta la fine
+            return self.rispondi(200 if ok else 409, {"ok": ok})
         if u.path == "/api/rianalizza":
             fam = self.fam()
             ok = avvia(fam, leggi(fam["parametri"], {}) or parametri_profilo(fam["profilo"]), solo_analisi=True)
@@ -587,5 +630,7 @@ if __name__ == "__main__":
         princ = famiglia(ID_PRINCIPALE)
         scrivi(princ["parametri"], parametri_profilo())
         avvia(princ, parametri_profilo())
-    print(f"Albero genealogico in ascolto su http://0.0.0.0:{PORTA}  (dati in {DATI})", flush=True)
+    print(f"Albero genealogico [{VERSIONE}] in ascolto su http://0.0.0.0:{PORTA}  (dati in {DATI})", flush=True)
+    print("Ricerca automatica sui nomi aggiunti: " + (f"attiva ({ATTESA_AGGIORNAMENTO:.0f} s dopo l'ultima modifica)" if THREAD_OK
+          else "NON disponibile in modalità ridotta"), flush=True)
     server.serve_forever()

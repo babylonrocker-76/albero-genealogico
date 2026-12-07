@@ -158,7 +158,7 @@ def _wt_persona(p):
     }
 
 
-def wikitree(cognome, nome=None, luogo=None, max_profili=200, profondita=6):
+def wikitree(cognome, nome=None, luogo=None, max_profili=200, profondita=6, max_antenati=40):
     """Profili pubblici WikiTree. Il luogo NON filtra la ricerca (troppo restrittivo):
     i profili vengono ordinati mettendo prima quelli del luogo indicato."""
     log(f"WikiTree: ricerca del cognome «{cognome}»...")
@@ -192,10 +192,10 @@ def wikitree(cognome, nome=None, luogo=None, max_profili=200, profondita=6):
         return []
     lu = norm(luogo) if luogo else ""
     ordine = sorted(persone, key=lambda k: 0 if lu and lu in norm((persone[k]["nascita"] or {}).get("luogo")) else 1)
-    log(f"  recupero gli antenati dei primi {min(40, len(ordine))} profili...")
+    log(f"  recupero gli antenati dei primi {min(max_antenati, len(ordine))} profili...")
     prima = len(persone)
-    for i, pid in enumerate(ordine[:40]):
-        dettaglio(f"antenati del profilo {i + 1} di {min(40, len(ordine))}")
+    for i, pid in enumerate(ordine[:max_antenati]):
+        dettaglio(f"antenati del profilo {i + 1} di {min(max_antenati, len(ordine))}")
         key = persone[pid]["url"].rsplit("/", 1)[-1] if persone[pid]["url"] else pid.split(":")[1]
         q2 = {"action": "getAncestors", "key": key, "depth": profondita,
               "fields": WT_CAMPI, "format": "json", "appId": APP_ID}
@@ -649,6 +649,9 @@ def main():
     if a.io:
         for p in json.load(open(a.io, encoding="utf-8")).get("persone", []):
             n, c = (p.get("nome") or "").strip(), (p.get("cognome") or "").strip()
+            while n.split() and norm(n.split()[0]) in ("don", "dott", "prof", "mons", "padre", "suor", "sig", "avv"):
+                n = " ".join(n.split()[1:])   # «don Raffaele» si cerca come «Raffaele»
+            c = c.replace(" ", "")
             if n and c and not n.startswith("(") and f"{n} {c}" not in nomi_manuali:
                 nomi_manuali.append(f"{n} {c}")
     nomi_nuovi = [n for n in nomi_manuali if not a.solo_nuovi or norm(n) not in gia_nomi]
@@ -663,6 +666,7 @@ def main():
         n = len(([a.cognome] if principale_nuovo else []) + altri_cognomi) + n_var
         siti = 0 if a.no_siti else len(prof.get("siti_ricerca") or []) + 1
         web = (7 + min(6, len(nomi_nuovi))) if brave else 0
+        web += 3 * min(10, len(nomi_nuovi)) if a.solo_nuovi else 0
         return ((0 if a.no_wikitree else n) + (0 if a.no_wikidata else n + 1) + (2 if principale_nuovo else 0)
                 + (0 if a.solo_nuovi else len(a.gedcom) + (1 if urls_lista else 0)) + siti + web)
     PROG["totale"] = stima(6 if principale_nuovo else 0)
@@ -725,6 +729,25 @@ def main():
                 if x["url"] in letti_url:
                     citazioni.append({"fonte": "Sito locale: " + x["sito"], "titolo": x["titolo"], "url": x["url"],
                                       "estratto": next((t["testo"][:200] for t in letti if t["url"] == x["url"]), "")})
+    # Persone aggiunte a mano dopo l'ultima ricerca: le cerco una per una con nome e cognome,
+    # anche quando il cognome era già stato cercato (WikiTree, Wikidata, siti locali)
+    if a.solo_nuovi and nomi_nuovi:
+        for completo in nomi_nuovi[:10]:
+            nome_p, cog_p = completo.rsplit(" ", 1)
+            if not a.no_wikitree:
+                passo("WikiTree (persona aggiunta)", completo)
+                persone += wikitree(cog_p, nome_p, a.luogo, max_profili=100, profondita=4, max_antenati=5)
+            if not a.no_wikidata:
+                passo("Wikidata (persona aggiunta)", completo)
+                persone += wikidata_testo(completo, {p["id"] for p in persone})
+            if siti and not a.no_siti:
+                articoli = siti_locali([completo], siti)
+                letti = pagine([x["url"] for x in articoli], a.cognome, "Siti locali (articoli)", tutti_cognomi) if articoli else []
+                testi += letti
+                for x in articoli:
+                    t = next((t for t in letti if t["url"] == x["url"]), None)
+                    if t:
+                        citazioni.append({"fonte": "Sito locale: " + x["sito"], "titolo": x["titolo"], "url": x["url"], "estratto": t["testo"][:200]})
     if not a.no_web:
         luogo = a.luogo or prof.get("luogo_ricerca") or ""
         domande = []
@@ -733,7 +756,7 @@ def main():
             domande += [f'"{a.cognome}" {l}' for l in ([luogo] if luogo else []) + (prof.get("luoghi_origine") or [])[:2] if l]
             domande += [f'"{a.cognome}" necrologio', f'"{a.cognome}" nato OR nata OR figlio OR figlia']
             domande = list(dict.fromkeys(domande))[:6]
-        domande += [f'"{n}"' + (f" {luogo}" if luogo else "") for n in nomi_nuovi[:6]]
+        domande += [f'"{n}"' + (f" {luogo}" if luogo else "") for n in nomi_nuovi[:6]] if a.solo_nuovi else []
         risultati = ricerca_web(domande) if domande or not brave else []
         if risultati:
             da_leggere = [r["url"] for r in risultati if not any(d in r["url"] for d in SOLO_LINK)]
@@ -775,12 +798,14 @@ def main():
     # cognomi e nomi cercati con successo: la ricerca mirata non li ripete
     riusciti = lambda c: any(e["stato"] != "errore" and norm(c) in norm(e["richiesta"]) for e in ESITI)
     cognomi_cercati = sorted(set(gia.get("cognomi", [])) | {c for c in [a.cognome] + var_tutte + altri_cognomi if riusciti(c)})
-    nomi_cercati = sorted(set(gia.get("nomi", [])) | (set(nomi_nuovi) if brave else set()))
+    nomi_cercati = sorted(set(gia.get("nomi", [])) | set(nomi_manuali if not a.solo_nuovi else nomi_nuovi[:10]))
     if prec.get("persone"):
         log(f"Ricerca precedente conservata: {len(prec.get('persone', []))} schede; nuove in questa ricerca: {aggiunte}")
 
     risultato = {
         "cercati": {"cognomi": cognomi_cercati, "nomi": nomi_cercati},
+        "questa_ricerca": {"mirata": bool(a.solo_nuovi), "nomi": nomi_nuovi[:10] if a.solo_nuovi else [],
+                           "cognomi": ([a.cognome] if principale_nuovo else []) + var + altri_cognomi},
         "cognome": a.cognome,
         "parametri": {k: v for k, v in vars(a).items() if v and k != "out"},
         "creato": time.strftime("%Y-%m-%d %H:%M"),

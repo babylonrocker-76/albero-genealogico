@@ -38,6 +38,9 @@ Nessuna protezione con password per ora: chiunque raggiunga la porta 5050 vede e
 
 - I risultati delle ricerche **si sommano**: una nuova ricerca (anche se una fonte non risponde) non cancella mai quello che era già stato trovato. Per ripartire da zero cancella `dati/raccolta.json`.
 - Ogni volta che aggiungi o modifichi qualcuno, dopo circa 20 secondi senza altre modifiche parte da sola una **ricerca mirata** sui cognomi nuovi (WikiTree, Wikidata, siti locali) e, se la ricerca web è attiva, sui nomi completi nuovi; poi l'analisi riunisce vecchi e nuovi risultati. In basso compare «Cerco i nomi aggiunti…». L'attesa si cambia con `-e ATTESA_AGGIORNAMENTO=secondi`.
+- Le persone aggiunte dopo l'ultima ricerca vengono cercate **una per una con nome e cognome** (WikiTree, Wikidata, siti locali), anche se il cognome era già stato cercato.
+- Il pulsante di stato in alto (pallino colorato) dice sempre cosa sta succedendo: verde = aggiornato, giallo = sta per cercare i nomi nuovi, blu = ricerca in corso, rosso = errore o ricerca automatica non disponibile. Cliccandolo vedi le ultime ricerche (cosa ha cercato, quanti dati nuovi) e la **versione dell'app in esecuzione**; c'è anche «Cerca ora i nomi aggiunti».
+- Per controllare dal server: `docker logs --tail 50 albero-genealogico` (o il nome del tuo container). All'avvio compare `Albero genealogico [2026-12-07 · ricerca automatica v2]` e `Ricerca automatica sui nomi aggiunti: attiva`; a ogni salvataggio `Dati a mano salvati…` e poi `Ricerca mirata finita: …`.
 - Le persone trovate ma non ancora collegate a te restano nell'albero, accanto al tuo, come «ramo trovato, non ancora collegato a te».
 
 ## Più famiglie (🌿 Famiglie)
