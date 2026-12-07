@@ -34,6 +34,12 @@ Nessuna protezione con password per ora: chiunque raggiunga la porta 5050 vede e
 4. **Rianalizza** ricalcola le parentele tenendo conto di quello che hai inserito.
    Alla ricerca successiva vengono cercati anche i cognomi dei parenti inseriti a mano (es. il cognome di tua madre).
 
+## La ricerca va avanti con i nomi che aggiungi
+
+- I risultati delle ricerche **si sommano**: una nuova ricerca (anche se una fonte non risponde) non cancella mai quello che era già stato trovato. Per ripartire da zero cancella `dati/raccolta.json`.
+- Ogni volta che aggiungi o modifichi qualcuno, dopo circa 20 secondi senza altre modifiche parte da sola una **ricerca mirata** sui cognomi nuovi (WikiTree, Wikidata, siti locali) e, se la ricerca web è attiva, sui nomi completi nuovi; poi l'analisi riunisce vecchi e nuovi risultati. In basso compare «Cerco i nomi aggiunti…». L'attesa si cambia con `-e ATTESA_AGGIORNAMENTO=secondi`.
+- Le persone trovate ma non ancora collegate a te restano nell'albero, accanto al tuo, come «ramo trovato, non ancora collegato a te».
+
 ## Più famiglie (🌿 Famiglie)
 
 Nella stessa app puoi tenere alberi separati per famiglie diverse, per esempio quella del ramo materno.

@@ -138,6 +138,7 @@
   dialog::backdrop { background:rgba(40,36,28,.38); -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px); }
   dialog h3 { margin:0 0 8px; font:600 19px var(--serif); color:var(--accento-scuro); }
   .avviso { position:absolute; left:50%; transform:translateX(-50%); top:84px; z-index:6; max-width:min(640px,92%); background:#fbe9e5; color:#8a2f20; border:1px solid #efc3b9; border-radius:12px; padding:10px 14px; font-size:13px; box-shadow:var(--ombra); }
+  .avviso.info { background:#eef4ec; color:#2f5a36; border-color:#c9dcc5; top:auto; bottom:84px; }
   .av-testa { display:flex; justify-content:space-between; font-size:14px; }
   .av-testa span { color:var(--muted); font-variant-numeric:tabular-nums; }
   .av-barra, .pill-barra { height:10px; background:#ebe5d7; border-radius:10px; overflow:hidden; margin:8px 0 6px; }
@@ -546,7 +547,7 @@ let SERVER = false;
 const salva = () => {
   localStorage.setItem(CHIAVE, JSON.stringify(MAN));
   if (SERVER) api("api/manuali", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(manInFile())})
-    .then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).errore || "HTTP " + r.status); avviso(""); })
+    .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.errore || "HTTP " + r.status); avviso(""); if (j.aggiornamento_tra != null) seguiAggiornamento(); })
     .catch(e => avviso("Non riesco a salvare sul server (" + e.message + "). I dati restano in questo browser: usa «Scarica i tuoi dati» per non perderli."));
   costruisci();
 };
@@ -673,6 +674,23 @@ function disegna() {
     return x;
   };
   visita(base, 0, null, new Set());
+  const sullaLinea = Object.keys(nodi).length;
+  // Rami trovati ma non ancora collegati a te: restano visibili accanto al tuo albero,
+  // così aggiungerti (o aggiungere qualcuno) non fa mai sparire quello che la ricerca ha trovato.
+  const RAMI = [];
+  const antenatiDi = id => { const v = new Set([id]), c = [id]; while (c.length) { const x = c.pop(); for (const l of genitoriDi(x)) if (!v.has(l.genitore)) { v.add(l.genitore); c.push(l.genitore); } } return v; };
+  const genitoriDiQualcuno = new Set(LEG.filter(l => l.principale).map(l => l.genitore));
+  const candidati = Object.keys(P).filter(id => !nodi[id] && !genitoriDiQualcuno.has(id) && genitoriDi(id).length)
+    .map(id => ({id, ant: antenatiDi(id)}))
+    .sort((a, b) => b.ant.size - a.ant.size || (P[b.id].cognome === PROF.cognome) - (P[a.id].cognome === PROF.cognome));
+  for (const c of candidati) {
+    if (RAMI.length >= 12) break;
+    if ([...c.ant].some(x => nodi[x])) continue;    // condivide antenati già disegnati
+    col += 1.4; ultimoFiglio = null;
+    visita(c.id, 0, null, new Set());
+    RAMI.push(c.id);
+  }
+  const scollegati = Object.keys(P).filter(id => !nodi[id]).length;
   POS = {};
   for (const n of Object.values(nodi)) POS[n.id] = {cx: n.x * (W + GX), cy: (maxGen - n.gen) * (H + GY), n};
   // percorso evidenziato: dalla persona selezionata fino a «io»
@@ -709,6 +727,10 @@ function disegna() {
     const t = pct(e.l.confidenza), w = 8 + t.length * 7;
     s += `<g><rect class="perc-fondo" x="${e.x - w / 2}" y="${e.y - 9}" width="${w}" height="18" rx="9"/><text class="perc" x="${e.x}" y="${e.y + 4}" text-anchor="middle" fill="var(--${classeConf(e.l)})">${t}</text></g>`;
   }
+  for (const id of RAMI) {
+    const {cx, cy} = POS[id];
+    s += `<text class="gen-sub" x="${cx + W / 2}" y="${cy + H + 24}" text-anchor="middle">ramo trovato, non ancora collegato a te</text>`;
+  }
   // schede
   for (const n of Object.values(nodi)) {
     const p = P[n.id], {cx, cy} = POS[n.id];
@@ -733,9 +755,10 @@ function disegna() {
   mondo.innerHTML = s;
   let info = document.getElementById("infoRadice");
   if (!info) { info = document.createElement("div"); info.id = "infoRadice"; info.className = "info-radice"; document.getElementById("vista").appendChild(info); }
-  info.hidden = !RADICE_PROVVISORIA;
+  info.hidden = !RADICE_PROVVISORIA && !RAMI.length;
+  if (!RADICE_PROVVISORIA && RAMI.length) info.innerHTML = `Accanto al tuo albero ci sono ${RAMI.length === 1 ? "un ramo trovato" : RAMI.length + " rami trovati"} (${RAMI.slice(0, 3).map(id => "<b>" + esc(nomeDi(P[id])) + "</b>").join(", ")}${RAMI.length > 3 ? "…" : ""}) non ancora collegati a te. Aggiungi genitori e nonni con «＋ Padre» / «＋ Madre»: quando inserisci qualcuno che è già lì, apri la sua scheda e usa «È la stessa persona di…». Ogni nome che aggiungi viene anche cercato in rete.`;
   if (RADICE_PROVVISORIA) info.innerHTML = `Non sei ancora nell'albero: per ora in fondo c'è <b>${esc(nomeDi(P[RADICE]))}</b>. Collegati con «＋ Figlio/a» dalla sua scheda (e poi i tuoi genitori), oppure <a href="#" onclick="apriForm({io:true});return false">aggiungi te stesso</a>.`;
-  document.getElementById("sottotitolo").textContent = (PROF.sottotitolo ? PROF.sottotitolo + " · " : "") + `${Object.keys(nodi).length} antenati sulla tua linea · ${maxGen + 1} generazioni · ${Object.keys(P).length} persone trovate`;
+  document.getElementById("sottotitolo").textContent = (PROF.sottotitolo ? PROF.sottotitolo + " · " : "") + `${sullaLinea} sulla tua linea · ${maxGen + 1} generazioni · ${Object.keys(P).length} persone in tutto` + (scollegati ? ` · ${scollegati} non collegate` : "");
   LIMITI = {x: minX - 10, y: -TOP - 20, w: maxX - minX, h: maxGen * (H + GY) + H + TOP + 40};
   if (!disegna.fatto) {
     centra();
@@ -963,10 +986,13 @@ function elimina(id) {
   MAN.legami = MAN.legami.filter(l => l.figlio !== id && l.genitore !== id);
   SEL = null; salva();
 }
-function avviso(testo) {
+function avviso(testo, informativo = false) {
   let el = document.getElementById("avviso");
   if (!el) { el = document.createElement("div"); el.id = "avviso"; el.className = "avviso"; document.getElementById("vista").appendChild(el); }
   el.hidden = !testo; el.textContent = testo;
+  el.classList.toggle("info", informativo);
+  clearTimeout(avviso.t);
+  if (informativo && testo) avviso.t = setTimeout(() => { el.hidden = true; }, 9000);
 }
 // formato letto da analisi.py --io e raccolta.py --io
 function manInFile() {
@@ -1200,7 +1226,7 @@ document.getElementById("formRicerca").addEventListener("submit", async e => {
   const f = e.target, corpo = Object.fromEntries(new FormData(f));
   for (const file of document.getElementById("gedFile").files)
     await api("api/gedcom?nome=" + encodeURIComponent(file.name), {method:"POST", body: await file.arrayBuffer()});
-  await api("api/manuali", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(manInFile())});
+  await api("api/manuali?aggiorna=0", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(manInFile())});
   const r = await api("api/ricerca", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(corpo)});
   if (r.status === 409) { const j = await r.json().catch(() => ({})); if (j.famiglia && j.famiglia !== FAM) return alert("C'è già una ricerca in corso per un'altra famiglia: aspetta che finisca, poi riprova."); alert("C'è già una ricerca in corso."); }
   if (r.status === 400) return alert("Scrivi il cognome da cercare.");
@@ -1209,7 +1235,7 @@ document.getElementById("formRicerca").addEventListener("submit", async e => {
   segui();
 });
 async function rianalizza() {
-  await api("api/manuali", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(manInFile())});
+  await api("api/manuali?aggiorna=0", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(manInFile())});
   await api("api/rianalizza", {method:"POST"});
   const d = document.getElementById("dlgRicerca"); if (!d.open) d.showModal();
   segui();
@@ -1245,6 +1271,39 @@ async function segui() {
   if (s.in_corso) return setTimeout(segui, 1200);
   btn.disabled = false; pill.hidden = true;
   if (!s.errore && !altra) { await caricaDalServer(); disegna.fatto = false; SEL = null; costruisci(); }
+}
+// Dopo ogni modifica il server, quando smetti di scrivere, cerca i nomi nuovi e rifà l'analisi:
+// qui si aspetta la fine e si ricarica l'albero senza perdere la persona selezionata.
+async function seguiAggiornamento() {
+  if (seguiAggiornamento.attivo) return;
+  seguiAggiornamento.attivo = true;
+  const pill = document.getElementById("pillRicerca"), dlg = document.getElementById("dlgRicerca");
+  let visto = false;
+  try {
+    for (let i = 0; i < 900; i++) {
+      const s = await api("api/stato").then(r => r.json()).catch(() => null);
+      if (!s) { await new Promise(r => setTimeout(r, 3000)); continue; }
+      const mio = s.famiglia === FAM || s.pianificato === FAM;
+      const attesa = s.pianificato === FAM && !s.in_corso;
+      if ((s.in_corso && s.famiglia === FAM) || attesa) visto = true;
+      if (!s.in_corso && !attesa) break;
+      if (!document.getElementById("btnAvvia").disabled && mio) {   // non è una ricerca avviata da «Cerca in rete»
+        const pr = s.progresso;
+        pill.hidden = dlg.open;
+        document.getElementById("pillTesto").textContent = attesa ? "Nuovi nomi: tra poco cerco anche loro…"
+          : s.mirata ? `Cerco i nomi aggiunti${pr ? " · " + pr.fonte : ""}…` : "Aggiorno l'albero…";
+        document.getElementById("pillBar").style.width = pr && pr.totale ? Math.min(97, Math.round(100 * pr.passo / (pr.totale + 1))) + "%" : "8%";
+      }
+      await new Promise(r => setTimeout(r, 2000));
+    }
+    if (!document.getElementById("btnAvvia").disabled) pill.hidden = true;
+    if (visto && !document.getElementById("btnAvvia").disabled) {
+      const sel = SEL, prima = DATI.persone.length;
+      await caricaDalServer(); SEL = sel; costruisci();
+      const nuove = DATI.persone.length - prima;
+      if (nuove > 0) avviso(`Ricerca sui nomi aggiunti: ${nuove} ${nuove === 1 ? "scheda nuova" : "schede nuove"} nell'albero. Tutto quello che era già stato trovato resta.`, true);
+    }
+  } finally { seguiAggiornamento.attivo = false; }
 }
 document.getElementById("dlgRicerca").addEventListener("close", () => { if (!document.getElementById("btnAvvia").disabled) return; document.getElementById("pillRicerca").hidden = false; });
 async function testConnessione() {

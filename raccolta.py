@@ -610,6 +610,10 @@ def main():
     ap.add_argument("--no-siti", action="store_true", help="non cercare nei siti locali del profilo")
     ap.add_argument("--no-web", action="store_true", help="non usare la ricerca web (Brave)")
     ap.add_argument("--out", default="raccolta.json")
+    ap.add_argument("--solo-nuovi", action="store_true",
+                    help="ricerca mirata: solo i cognomi e le persone non ancora cercati (dati aggiunti a mano)")
+    ap.add_argument("--sostituisci", action="store_true",
+                    help="non sommare ai risultati già presenti in --out (di norma si sommano)")
     a = ap.parse_args()
 
     persone, testi = [], []
@@ -629,13 +633,40 @@ def main():
             log("Cognomi aggiuntivi presi dai dati inseriti a mano: " + ", ".join(altri_cognomi))
     urls_lista = [r.strip() for r in open(a.urls, encoding="utf-8") if r.strip() and not r.startswith("#")] if a.urls else []
 
+    # ricerca precedente: i risultati si sommano, non si sostituiscono mai
+    prec = {}
+    if os.path.exists(a.out) and not a.sostituisci:
+        try:
+            prec = json.load(open(a.out, encoding="utf-8"))
+        except ValueError:
+            prec = {}
+    gia = prec.get("cercati") or {}
+    gia_cognomi = {norm(c) for c in gia.get("cognomi", [])}
+    gia_nomi = {norm(n) for n in gia.get("nomi", [])}
+    da_cercare = (lambda c: norm(c) not in gia_cognomi) if a.solo_nuovi else (lambda c: True)
+    # persone inserite a mano con nome e cognome: diventano domande per la ricerca web
+    nomi_manuali = []
+    if a.io:
+        for p in json.load(open(a.io, encoding="utf-8")).get("persone", []):
+            n, c = (p.get("nome") or "").strip(), (p.get("cognome") or "").strip()
+            if n and c and not n.startswith("(") and f"{n} {c}" not in nomi_manuali:
+                nomi_manuali.append(f"{n} {c}")
+    nomi_nuovi = [n for n in nomi_manuali if not a.solo_nuovi or norm(n) not in gia_nomi]
+    if a.solo_nuovi:
+        altri_cognomi = [c for c in altri_cognomi if da_cercare(c)]
+        log("Ricerca mirata sui dati aggiunti a mano. Cognomi nuovi: " + (", ".join(altri_cognomi) or "nessuno")
+            + ". Persone nuove: " + (", ".join(nomi_nuovi) or "nessuna"))
+    principale_nuovo = da_cercare(a.cognome)
+    brave = bool(os.environ.get("BRAVE_API_KEY")) and not a.no_web
+
     def stima(n_var):
-        n = len([a.cognome] + altri_cognomi) + n_var
+        n = len(([a.cognome] if principale_nuovo else []) + altri_cognomi) + n_var
         siti = 0 if a.no_siti else len(prof.get("siti_ricerca") or []) + 1
-        web = 0 if a.no_web else (7 if os.environ.get("BRAVE_API_KEY") else 0)
-        return (0 if a.no_wikitree else n) + (0 if a.no_wikidata else n + 1) + 2 + len(a.gedcom) + (1 if urls_lista else 0) + siti + web
-    PROG["totale"] = stima(6)
-    if not a.no_wikitree:
+        web = (7 + min(6, len(nomi_nuovi))) if brave else 0
+        return ((0 if a.no_wikitree else n) + (0 if a.no_wikidata else n + 1) + (2 if principale_nuovo else 0)
+                + (0 if a.solo_nuovi else len(a.gedcom) + (1 if urls_lista else 0)) + siti + web)
+    PROG["totale"] = stima(6 if principale_nuovo else 0)
+    if not a.no_wikitree and principale_nuovo:
         passo("WikiTree", a.cognome)
         persone += wikitree(a.cognome, a.nome, a.luogo)
         if a.nome and not persone and "api.wikitree.com" not in BLOCCATI:
@@ -646,8 +677,10 @@ def main():
         var = [v.strip() for v in a.varianti.split(",") if v.strip()]
     else:
         var = [] if a.no_varianti or len(persone) >= 30 else varianti(a.cognome)
+    var_tutte = var
+    var = [v for v in var if da_cercare(v)]
     if var:
-        log("Pochi risultati: cerco anche le varianti grafiche " + ", ".join(var))
+        log("Cerco anche le varianti grafiche " + ", ".join(var))
     PROG["totale"] = stima(len(var))
     if not a.no_wikitree:
         for c in var:
@@ -657,29 +690,35 @@ def main():
             passo("WikiTree (cognome di un parente)", c)
             persone += wikitree(c, None, a.luogo, max_profili=100, profondita=4)
     if not a.no_wikidata:
-        for c in [a.cognome] + var + altri_cognomi:
+        for c in ([a.cognome] if principale_nuovo else []) + var + altri_cognomi:
             passo("Wikidata", c)
             persone += wikidata(c)
-        passo("Wikidata (testo libero)", a.cognome)
-        persone += wikidata_testo(a.cognome, {p["id"] for p in persone})
-    passo("Wikipedia e Internet Archive", a.cognome)
-    PROG["passo"] += 1
-    citazioni = menzioni(a.cognome)
-    for g in a.gedcom:
-        passo("File GEDCOM", os.path.basename(g))
-        persone += gedcom(g)
-    if urls_lista:
-        passo("Pagine web indicate", f"{len(urls_lista)} indirizzi")
-        testi += pagine(urls_lista, a.cognome)
+        if principale_nuovo:
+            passo("Wikidata (testo libero)", a.cognome)
+            persone += wikidata_testo(a.cognome, {p["id"] for p in persone})
+    citazioni = []
+    if principale_nuovo:
+        passo("Wikipedia e Internet Archive", a.cognome)
+        PROG["passo"] += 1
+        citazioni = menzioni(a.cognome)
+    if not a.solo_nuovi:
+        for g in a.gedcom:
+            passo("File GEDCOM", os.path.basename(g))
+            persone += gedcom(g)
+        if urls_lista:
+            passo("Pagine web indicate", f"{len(urls_lista)} indirizzi")
+            testi += pagine(urls_lista, a.cognome)
 
     # Siti del territorio e ricerca web: è qui che si trovano necrologi, biografie, articoli
-    cognomi_famiglia = [a.cognome] + [v for v in var if v.lower() != a.cognome.lower()]
+    cognomi_famiglia = [a.cognome] + [v for v in var_tutte if v.lower() != a.cognome.lower()]
+    tutti_cognomi = cognomi_famiglia + [c for c in altri_cognomi if c not in cognomi_famiglia]
+    cognomi_siti = [c for c in tutti_cognomi if da_cercare(c)]
     siti = prof.get("siti_ricerca") or []
-    if siti and not a.no_siti:
-        articoli = siti_locali(cognomi_famiglia, siti)
+    if siti and not a.no_siti and cognomi_siti:
+        articoli = siti_locali(cognomi_siti, siti)
         if articoli:
             passo("Siti locali", f"lettura di {len(articoli)} articoli")
-            letti = pagine([x["url"] for x in articoli], a.cognome, "Siti locali (articoli)", cognomi_famiglia)
+            letti = pagine([x["url"] for x in articoli], a.cognome, "Siti locali (articoli)", tutti_cognomi)
             testi += letti
             letti_url = {t["url"] for t in letti}
             for x in articoli:
@@ -688,15 +727,18 @@ def main():
                                       "estratto": next((t["testo"][:200] for t in letti if t["url"] == x["url"]), "")})
     if not a.no_web:
         luogo = a.luogo or prof.get("luogo_ricerca") or ""
-        domande = [f'"{a.cognome}"']
-        domande += [f'"{a.cognome}" {l}' for l in ([luogo] if luogo else []) + (prof.get("luoghi_origine") or [])[:2] if l]
-        domande += [f'"{a.cognome}" necrologio', f'"{a.cognome}" nato OR nata OR figlio OR figlia']
-        domande = list(dict.fromkeys(domande))[:6]
-        risultati = ricerca_web(domande)
+        domande = []
+        if principale_nuovo:
+            domande += [f'"{a.cognome}"']
+            domande += [f'"{a.cognome}" {l}' for l in ([luogo] if luogo else []) + (prof.get("luoghi_origine") or [])[:2] if l]
+            domande += [f'"{a.cognome}" necrologio', f'"{a.cognome}" nato OR nata OR figlio OR figlia']
+            domande = list(dict.fromkeys(domande))[:6]
+        domande += [f'"{n}"' + (f" {luogo}" if luogo else "") for n in nomi_nuovi[:6]]
+        risultati = ricerca_web(domande) if domande or not brave else []
         if risultati:
             da_leggere = [r["url"] for r in risultati if not any(d in r["url"] for d in SOLO_LINK)]
             passo("Ricerca web", f"lettura di {len(da_leggere)} pagine")
-            letti = pagine(da_leggere, a.cognome, "Ricerca web (pagine lette)", cognomi_famiglia)
+            letti = pagine(da_leggere, a.cognome, "Ricerca web (pagine lette)", tutti_cognomi)
             testi += letti
             letti_url = {t["url"] for t in letti}
             for r in risultati:
@@ -719,15 +761,34 @@ def main():
                 tenuti.append(p)
         persone = tenuti
 
+    # somma con la ricerca precedente: le schede nuove aggiornano quelle con lo stesso id
+    nuovi_ids = {p["id"] for p in persone}
+    aggiunte = len([p for p in persone if p["id"] not in {q["id"] for q in prec.get("persone", [])}])
+    persone += [p for p in prec.get("persone", []) if p["id"] not in nuovi_ids]
+    url_testi = {t["url"] for t in testi}
+    testi += [t for t in prec.get("testi", []) if t["url"] not in url_testi]
+    url_menz = {m.get("url") for m in citazioni}
+    citazioni += [m for m in prec.get("menzioni", []) if m.get("url") not in url_menz]
+    chiave_esito = lambda e: (e["fonte"], e["richiesta"])
+    nuovi_esiti = {chiave_esito(e) for e in ESITI}
+    esiti_tutti = [e for e in prec.get("esiti", []) if chiave_esito(e) not in nuovi_esiti] + ESITI
+    # cognomi e nomi cercati con successo: la ricerca mirata non li ripete
+    riusciti = lambda c: any(e["stato"] != "errore" and norm(c) in norm(e["richiesta"]) for e in ESITI)
+    cognomi_cercati = sorted(set(gia.get("cognomi", [])) | {c for c in [a.cognome] + var_tutte + altri_cognomi if riusciti(c)})
+    nomi_cercati = sorted(set(gia.get("nomi", [])) | (set(nomi_nuovi) if brave else set()))
+    if prec.get("persone"):
+        log(f"Ricerca precedente conservata: {len(prec.get('persone', []))} schede; nuove in questa ricerca: {aggiunte}")
+
     risultato = {
+        "cercati": {"cognomi": cognomi_cercati, "nomi": nomi_cercati},
         "cognome": a.cognome,
         "parametri": {k: v for k, v in vars(a).items() if v and k != "out"},
         "creato": time.strftime("%Y-%m-%d %H:%M"),
         "persone": persone,
         "testi": testi,
         "menzioni": citazioni,
-        "esiti": ESITI,
-        "varianti": var,
+        "esiti": esiti_tutti,
+        "varianti": var_tutte,
         "fonti_manuali": fonti_profilo(a.profilo) or link_manuali(a.cognome, a.luogo),
     }
     with open(a.out, "w", encoding="utf-8") as f:

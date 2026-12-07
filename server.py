@@ -169,8 +169,43 @@ def segna_attiva(fid):
 
 
 stato = {"in_corso": False, "famiglia": None, "fase": "", "log": [], "inizio": None, "fine": None, "errore": None,
-         "progresso": None, "esiti": []}
+         "progresso": None, "esiti": [], "mirata": False, "pianificato": None}
 blocco = threading.Lock()
+_timer = {}   # id famiglia -> threading.Timer dell'aggiornamento automatico
+ATTESA_AGGIORNAMENTO = float(os.environ.get("ATTESA_AGGIORNAMENTO", "20"))   # secondi dopo l'ultima modifica
+
+
+def pianifica_aggiornamento(fam_id, attesa=None):
+    """Dopo ogni modifica dei dati a mano: ricerca mirata sui nomi nuovi e nuova analisi.
+    Si aspetta che le modifiche si fermino per qualche secondo, così una serie di inserimenti
+    fa partire un solo aggiornamento."""
+    if not THREAD_OK:
+        return
+    vecchio = _timer.pop(fam_id, None)
+    if vecchio:
+        vecchio.cancel()
+    attesa = ATTESA_AGGIORNAMENTO if attesa is None else attesa
+
+    def parti():
+        _timer.pop(fam_id, None)
+        fam = famiglia(fam_id)
+        if fam["id"] != fam_id:
+            return
+        if stato["in_corso"]:
+            return pianifica_aggiornamento(fam_id, 30)   # c'è già un lavoro: riprovo dopo
+        par = leggi(fam["parametri"], {}) or parametri_profilo(fam["profilo"])
+        if not par.get("cognome"):
+            par = dict(par, cognome=fam["profilo"].get("cognome", ""))
+        if not par.get("cognome"):
+            if stato.get("pianificato") == fam_id:
+                stato["pianificato"] = None
+            return
+        avvia(fam, par, mirata=True)
+    t = threading.Timer(attesa, parti)
+    t.daemon = True
+    _timer[fam_id] = t
+    stato["pianificato"] = fam_id
+    t.start()
 
 
 def leggi(percorso, predefinito):
@@ -210,13 +245,13 @@ def esegui(cmd, cwd=DATI):
         raise RuntimeError(f"comando terminato con errore ({p.returncode})")
 
 
-def lavoro(fam, parametri, solo_analisi):
+def lavoro(fam, parametri, solo_analisi, mirata=False):
     prof, f_prof, cart = fam["profilo"], fam["f_profilo"], fam["cartella"]
     try:
         if not solo_analisi:
-            stato["fase"] = "raccolta in rete"
+            stato["fase"] = "ricerca mirata sui nomi aggiunti" if mirata else "raccolta in rete"
             cmd = [sys.executable, os.path.join(QUI, "raccolta.py"), "--cognome", parametri["cognome"],
-                   "--out", fam["raccolta"], "--io", fam["manuali"]]
+                   "--out", fam["raccolta"], "--io", fam["manuali"]] + (["--solo-nuovi"] if mirata else [])
             if f_prof:
                 cmd += ["--profilo", f_prof]
                 if parametri["cognome"].lower() == prof.get("cognome", "").lower() and prof.get("varianti"):
@@ -286,18 +321,22 @@ def test_connessione():
     return {"risultati": out, "proxy": proxy}
 
 
-def avvia(fam, parametri, solo_analisi=False):
+def avvia(fam, parametri, solo_analisi=False, mirata=False):
     with blocco:
         if stato["in_corso"]:
             return False
         stato.update(in_corso=True, famiglia=fam["id"], titolo_famiglia=fam["profilo"].get("titolo", ""), fase="avvio", log=[], inizio=time.time(), fine=None, errore=None,
-                     progresso=None, esiti=[])
+                     progresso=None, esiti=[], mirata=mirata)
+        if stato.get("pianificato") == fam["id"]:
+            stato["pianificato"] = None
+        if not mirata and fam["id"] in _timer:
+            _timer.pop(fam["id"]).cancel()   # la ricerca completa comprende già i dati nuovi
     if not os.path.exists(fam["manuali"]):
         scrivi(fam["manuali"], {"persone": [], "legami": []})
     if THREAD_OK:
-        threading.Thread(target=lavoro, args=(fam, parametri, solo_analisi), daemon=True).start()
+        threading.Thread(target=lavoro, args=(fam, parametri, solo_analisi, mirata), daemon=True).start()
     else:
-        lavoro(fam, parametri, solo_analisi)  # modalità ridotta: la richiesta attende la fine del lavoro
+        lavoro(fam, parametri, solo_analisi, mirata)  # modalità ridotta: la richiesta attende la fine del lavoro
     return True
 
 
@@ -415,7 +454,9 @@ class Gestore(BaseHTTPRequestHandler):
                 scrivi(fam["manuali"], dati)
             except OSError as e:
                 return self.rispondi(500, {"errore": f"cartella dati non scrivibile: {e}"})
-            return self.rispondi(200, {"ok": True})
+            if parse_qs(urlparse(self.path).query).get("aggiorna", ["1"])[0] != "0":
+                pianifica_aggiornamento(fam["id"])
+            return self.rispondi(200, {"ok": True, "aggiornamento_tra": ATTESA_AGGIORNAMENTO if THREAD_OK else None})
         self.rispondi(404, {"errore": "non trovato"})
 
     def _post(self):
