@@ -231,6 +231,12 @@ def estrai_da_testo(t, idx, cognome, varianti=()):
     return persone, genitori, coniugi
 
 
+def firma(p):
+    """Nome, cognome e anno di nascita: riconosce una persona esclusa anche quando una nuova
+    ricerca la ritrova con un identificativo diverso (es. lo stesso necrologio letto di nuovo)."""
+    return "|".join([norm(senza_titoli(p.get("nome"))), norm(p.get("cognome")), str(anno(p.get("nascita")) or "")])
+
+
 # --------------------------------------------------------------------------- identità
 def stessa_persona(a, b):
     """Probabilità (0..1) che due schede descrivano la stessa persona."""
@@ -309,6 +315,17 @@ def analizza(raccolta, io=None, soglia_fusione=0.7):
         schede += ps
         genitori_raw += gs
         coniugi_raw += cs
+    # persone eliminate da te: escluse ora e in tutte le ricerche successive
+    esclusi = (io or {}).get("esclusi") or []
+    if esclusi:
+        ids_esclusi = {i for e in esclusi for i in (e.get("ids") or []) + [e.get("id")] if i}
+        firme_escluse = {e["firma"] for e in esclusi if e.get("firma")}
+        tolti = {p["id"] for p in schede if p.get("fonte") != "utente"
+                 and (p["id"] in ids_esclusi or firma(p) in firme_escluse)}
+        schede = [p for p in schede if p["id"] not in tolti]
+        genitori_raw = [g for g in genitori_raw if g[0] not in tolti and g[1] not in tolti]
+        coniugi_raw = [c for c in coniugi_raw if c[0] not in tolti and c[1] not in tolti]
+        log(f"Persone escluse da te: {len(esclusi)} (schede tolte: {len(tolti)})")
     log(f"Schede totali: {len(schede)}")
 
     per_id = {p["id"]: p for p in schede}

@@ -35,7 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import antenati  # noqa: E402
 
 QUI = os.path.dirname(os.path.abspath(__file__))
-VERSIONE = "2026-12-07 · ricerca automatica v2"   # mostrata nella pagina: serve a capire se il container è aggiornato
+VERSIONE = "2026-12-07 · v3 (elimina, fratelli)"   # mostrata nella pagina: serve a capire se il container è aggiornato
 DATI = os.path.abspath(os.environ.get("DATI", os.path.join(QUI, "dati")))
 PORTA = int(os.environ.get("PORTA", "5050"))
 os.makedirs(os.path.join(DATI, "gedcom"), exist_ok=True)

@@ -138,6 +138,7 @@
   dialog::backdrop { background:rgba(40,36,28,.38); -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px); }
   dialog h3 { margin:0 0 8px; font:600 19px var(--serif); color:var(--accento-scuro); }
   .avviso { position:absolute; left:50%; transform:translateX(-50%); top:84px; z-index:6; max-width:min(640px,92%); background:#fbe9e5; color:#8a2f20; border:1px solid #efc3b9; border-radius:12px; padding:10px 14px; font-size:13px; box-shadow:var(--ombra); }
+  button.pericolo { color:#a3402e; }
   .attivita { display:inline-flex; align-items:center; gap:7px; max-width:260px; }
   .attivita .att-testo { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:190px; font-size:13px; }
   @media (max-width:640px) { .attivita .att-testo { max-width:90px; } }
@@ -354,6 +355,7 @@
     <details class="menu"><summary title="Altro">⋯</summary><div>
       <button class="solo-server" onclick="apriFamiglie(true)" hidden>🌱 Nuova famiglia…</button>
       <button class="solo-server" onclick="rianalizza()" hidden>↻ Rianalizza le parentele</button>
+      <button onclick="apriEsclusi()">🚫 Persone escluse…</button>
       <button onclick="scaricaManuali()">⬇ Scarica i tuoi dati</button>
       <label class="btn" style="margin:0;color:inherit;font-size:14px">⬆ Carica un file…<input type="file" accept=".json" hidden onchange="caricaFile(this)"></label>
       <button onclick="window.print()">🖨 Stampa</button>
@@ -471,6 +473,12 @@
 <div id="pillRicerca" class="pill-ricerca" hidden onclick="document.getElementById('dlgRicerca').showModal()">
   <span class="girella"></span><span id="pillTesto">Ricerca in corso…</span><div class="pill-barra"><div id="pillBar"></div></div>
 </div>
+<dialog id="dlgEsclusi" style="max-width:560px">
+  <h2 style="margin-top:0">Persone escluse</h2>
+  <div class="nota">Le persone che hai eliminato e che erano state trovate in rete. Non compaiono nell'albero e le nuove ricerche non le riportano. «Ripristina» le fa tornare.</div>
+  <div id="esclusiLista" style="margin:10px 0"></div>
+  <div style="text-align:right"><button onclick="document.getElementById('dlgEsclusi').close()">Chiudi</button></div>
+</dialog>
 <dialog id="dlgAttivita" style="max-width:640px">
   <h2 style="margin-top:0">Ricerca automatica</h2>
   <div id="attStato" class="nota"></div>
@@ -568,6 +576,10 @@ const anno = d => (String(d || "").match(/\d{4}/) || [""])[0];
 const nomeDi = p => p ? `${p.nome || ""} ${p.cognome || ""}`.trim() || "(senza nome)" : "?";
 const classeConf = l => l.manuale && (l.confidenza ?? 1) >= 1 ? "manuale" : l.confidenza >= .8 ? "alta" : l.confidenza >= .5 ? "media" : "bassa";
 const pct = c => Math.round(c * 100) + "%";
+const TITOLI = new Set("don mons monsignor padre suor dott dottssa dottor dottore prof profssa professor professore avv avvocato ing geom rag cav sig sigra signor signora notaio".split(" "));
+const normTesto = t => String(t || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x00-\x7f]/g, "").toLowerCase().replace(/[^a-z ]/g, "").trim();
+const senzaTitoli = n => { const t = String(n || "").split(/\s+/).filter(Boolean); while (t.length && TITOLI.has(normTesto(t[0]).replace(/ /g, ""))) t.shift(); return t.join(" "); };
+const firmaDi = p => [normTesto(senzaTitoli(p.nome)), normTesto(p.cognome), anno(p.nascita?.data)].join("|");
 let SERVER = false;
 const salva = () => {
   localStorage.setItem(CHIAVE, JSON.stringify(MAN));
@@ -627,6 +639,16 @@ function costruisci() {
   CONIUGI = [];
   for (const c of (MAN.coniugi || [])) { const a = risolvi(c.a), b = risolvi(c.b); if (P[a] && P[b] && a !== b) CONIUGI.push({a, b, confidenza: c.confidenza ?? 1, manuale:true, motivo: c.atto ? "da " + c.atto : c.motivo || "inserito a mano"}); }
   for (const c of (DATI.coniugi || [])) { const a = risolvi(c.a), b = risolvi(c.b); if (P[a] && P[b] && a !== b && !CONIUGI.some(x => (x.a === a && x.b === b) || (x.a === b && x.b === a))) CONIUGI.push({...c, a, b}); }
+  // persone eliminate: spariscono subito (l'analisi sul server le esclude anche dalle ricerche successive)
+  if ((MAN.esclusi || []).length) {
+    const ids = new Set(MAN.esclusi.flatMap(e => [e.id, ...(e.ids || [])])), firme = new Set(MAN.esclusi.map(e => e.firma));
+    for (const p of Object.values(P)) {
+      const trovate = p.fonti.filter(f => !/^(inserito a mano|atto originale)/.test(f.fonte || ""));
+      if (ids.has(p.id) || trovate.some(f => ids.has(f.id)) || (trovate.length && firme.has(firmaDi(p)))) delete P[p.id];
+    }
+    LEG = LEG.filter(l => P[l.figlio] && P[l.genitore]);
+    CONIUGI = CONIUGI.filter(c => P[c.a] && P[c.b]);
+  }
   RADICE = (Object.values(P).find(p => p.io) || {}).id || null;
   RADICE_PROVVISORIA = false;
   if (!RADICE && !P[DATI.radice] && Object.keys(P).length) {
@@ -660,7 +682,8 @@ const fratelliDi = id => {
 // ------------------------------------------------------------------ disegno
 const W = 216, H = 84, GX = 26, GY = 92, TOP = 18;   // TOP: spazio per i pulsanti «+» sopra la scheda
 let vista = {x:0, y:0, k:1}, POS = {}, LIMITI = null;
-const iniziali = p => ((p.nome || "?")[0] + (p.cognome || "")[0] || "").toUpperCase();
+const iniziali = p => /^\(/.test(p.nome || "") ? "?" + ((p.cognome || "")[0] || "").toUpperCase()
+  : (((p.nome || "?")[0] || "") + ((p.cognome || "")[0] || "")).toUpperCase();
 const anniDi = p => {
   const n = anno(p.nascita.data), m = anno(p.morte.data);
   if (!n && !m) return "date sconosciute";
@@ -699,6 +722,14 @@ function disegna() {
     return x;
   };
   visita(base, 0, null, new Set());
+  // fratelli e sorelle di chi sta in fondo all'albero: accanto a lui/lei, collegati agli stessi genitori
+  const fratelliBase = fratelliDi(base).filter(id => P[id] && !nodi[id])
+    .sort((a, b) => (anno(P[a].nascita.data) || "9999").localeCompare(anno(P[b].nascita.data) || "9999"));
+  fratelliBase.forEach((id, i) => {
+    const gs = genitoriDi(id);
+    nodi[id] = {id, gen: 0, x: nodi[base].x + i + 1, pad: gs.find(l => l.ruolo === "padre"), mad: gs.find(l => l.ruolo === "madre"), figlio: null};
+  });
+  col = Math.max(col, nodi[base].x + fratelliBase.length + 1);
   const sullaLinea = Object.keys(nodi).length;
   // Rami trovati ma non ancora collegati a te: restano visibili accanto al tuo albero,
   // così aggiungerti (o aggiungere qualcuno) non fa mai sparire quello che la ricerca ha trovato.
@@ -885,9 +916,10 @@ function pannello() {
       <button onclick="aggiungiGenitore('${esc(SEL)}','padre')">+ Padre</button>
       <button onclick="aggiungiGenitore('${esc(SEL)}','madre')">+ Madre</button>
       <button onclick="aggiungiFiglio('${esc(SEL)}')">+ Figlio/a</button>
+      <button onclick="aggiungiFratello('${esc(SEL)}')">+ Fratello/Sorella</button>
       <button onclick="document.getElementById('stessaAltra').value='';document.getElementById('dlgStessa').showModal()">È la stessa persona di…</button>
       ${!p.io ? `<button onclick="sonoIo('${esc(SEL)}')">Sono io</button>` : ""}
-      ${p.manuale && P[SEL].fonti.length === 1 ? `<button onclick="elimina('${esc(SEL)}')">Elimina</button>` : ""}
+      <button class="pericolo" onclick="elimina('${esc(SEL)}')">🗑 Elimina</button>
     </div>`;
     const gs = LEG.filter(l => l.figlio === SEL);
     if (gs.length) {
@@ -991,6 +1023,24 @@ function aggiungiGenitore(id, ruolo) {
     `Aggiungi ${ruolo} di ${nomeDi(p)}`, "Se è una persona già trovata in rete, sceglila nel campo «È la stessa persona di…».",
     m => MAN.legami.push({figlio:id, genitore:m.id, ruolo}));
 }
+function aggiungiFratello(id) {
+  const p = P[id];
+  apriForm({cognome: p.cognome || ""}, `Aggiungi fratello o sorella di ${nomeDi(p)}`,
+    genitoriDi(id).length ? "Avrà gli stessi genitori. Se è una persona già trovata in rete, sceglila nel campo «È la stessa persona di…»."
+      : "Non conosco ancora i genitori: aggiungo un padre «da identificare» in comune, che potrai completare quando lo scopri.",
+    m => {
+      let gen = genitoriDi(id).map(l => ({genitore: l.genitore, ruolo: l.ruolo}));
+      if (!gen.length) {   // genitore segnaposto in comune
+        const pad = {id: nuovoId(), nome: "(padre da identificare)", cognome: p.cognome || "", sesso: "M",
+          nascita: {data: null, luogo: null}, morte: {data: null, luogo: null},
+          nota: `Padre di ${nomeDi(p)} e dei suoi fratelli: completa nome e date quando li scopri.`};
+        MAN.persone.push(pad);
+        MAN.legami.push({figlio: id, genitore: pad.id, ruolo: "padre"});
+        gen = [{genitore: pad.id, ruolo: "padre"}];
+      }
+      for (const g of gen) MAN.legami.push({figlio: m.id, genitore: g.genitore, ruolo: g.ruolo});
+    });
+}
 function aggiungiFiglio(id) {
   const p = P[id];
   apriForm({cognome: p.sesso === "M" ? p.cognome : ""}, `Aggiungi figlio/a di ${nomeDi(p)}`, "",
@@ -1007,9 +1057,44 @@ function sonoIo(id) {
   MAN.persone.push({id:nuovoId(), stessa_di:[id], io:true}); SEL = id; disegna.fatto = false; salva();
 }
 function elimina(id) {
-  MAN.persone = MAN.persone.filter(x => x.id !== id);
-  MAN.legami = MAN.legami.filter(l => l.figlio !== id && l.genitore !== id);
+  const p = P[id]; if (!p) return;
+  const trovate = p.fonti.filter(f => !/^(inserito a mano|atto originale)/.test(f.fonte || ""));
+  const domanda = `Eliminare ${nomeDi(p)} dall'albero?` + (trovate.length
+    ? `\n\nÈ stata trovata in rete: verrà esclusa anche dalle ricerche successive. Potrai ripristinarla da ⋯ → Persone escluse.`
+    : `\n\nL'hai inserita tu: verranno tolti anche i suoi legami.`);
+  if (!confirm(domanda)) return;
+  // dati inseriti a mano su questa persona (anche come correzione di una scheda trovata)
+  const mie = new Set(MAN.persone.filter(m => m.id === id || RISOLVI(m.id) === id || (m.stessa_di || []).some(x => RISOLVI(x) === id)).map(m => m.id));
+  mie.add(id);
+  MAN.persone = MAN.persone.filter(m => !mie.has(m.id));
+  MAN.legami = MAN.legami.filter(l => !mie.has(l.figlio) && !mie.has(l.genitore) && RISOLVI(l.figlio) !== id && RISOLVI(l.genitore) !== id);
+  MAN.coniugi = (MAN.coniugi || []).filter(c => !mie.has(c.a) && !mie.has(c.b) && RISOLVI(c.a) !== id && RISOLVI(c.b) !== id);
+  if (trovate.length) {
+    MAN.esclusi = MAN.esclusi || [];
+    MAN.esclusi.push({id, ids: trovate.map(f => f.id).filter(Boolean), firma: firmaDi(p), nome: nomeDi(p),
+      anni: anniDi(p), fonti: [...new Set(trovate.map(f => f.fonte))].join(", "), quando: new Date().toISOString()});
+  }
   SEL = null; salva();
+  avviso(`${nomeDi(p)} eliminato/a dall'albero.` + (trovate.length ? " Non tornerà con le prossime ricerche (⋯ → Persone escluse per ripristinare)." : ""), true);
+}
+function apriEsclusi() {
+  const el = document.getElementById("esclusiLista"), es = MAN.esclusi || [];
+  el.innerHTML = es.length ? es.map((e, i) => `<div class="riga"><span><b>${esc(e.nome)}</b> <small style="color:var(--muted)">${esc(e.anni || "")}${e.fonti ? " · " + esc(e.fonti) : ""}</small></span><button onclick="ripristina(${i})">Ripristina</button></div>`).join("")
+    : `<div class="nota">Nessuna persona esclusa.</div>`;
+  document.getElementById("dlgEsclusi").showModal();
+}
+async function ripristina(i) {
+  const e = (MAN.esclusi || [])[i]; if (!e) return;
+  MAN.esclusi.splice(i, 1);
+  localStorage.setItem(CHIAVE, JSON.stringify(MAN));
+  apriEsclusi();
+  if (SERVER) {
+    // l'albero del server era già senza questa persona: si rifà l'analisi e poi si ricarica
+    await api("api/manuali?aggiorna=0", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(manInFile())});
+    await api("api/rianalizza", {method:"POST"});
+    avviso(`Ripristino ${e.nome}: ricompare nell'albero tra pochi secondi.`, true);
+    monitor.subito();
+  } else costruisci();
 }
 function avviso(testo, informativo = false) {
   let el = document.getElementById("avviso");
@@ -1026,12 +1111,12 @@ function manInFile() {
     const o = {...m};
     MAN.legami.forEach((l, i) => { if (l.figlio === m.id && !o[l.ruolo]) { o[l.ruolo] = l.genitore; usati.add(i); } });
     return o; });
-  return {persone, legami: MAN.legami.filter((l, i) => !usati.has(i)), coniugi: MAN.coniugi || [], diversi: MAN.diversi || [], salvato: new Date().toISOString()};
+  return {persone, legami: MAN.legami.filter((l, i) => !usati.has(i)), coniugi: MAN.coniugi || [], diversi: MAN.diversi || [], esclusi: MAN.esclusi || [], salvato: new Date().toISOString()};
 }
 function fileInMan(j) {
   const legami = [...(j.legami || [])], persone = (j.persone || []).map(p => ({...p}));
   for (const p of persone) for (const r of ["padre","madre"]) if (p[r]) { legami.push({figlio:p.id, genitore:p[r], ruolo:r, ...(p.fonte_atto ? {atto:p.fonte_atto} : {})}); delete p[r]; }
-  return {persone, legami, coniugi: j.coniugi || [], diversi: j.diversi || []};
+  return {persone, legami, coniugi: j.coniugi || [], diversi: j.diversi || [], esclusi: j.esclusi || []};
 }
 function apriFonti() {
   document.getElementById("fontiTitolo").textContent = "Dove cercare: " + (PROF.titolo || "").replace(/^Albero (dei |di )?/, "") + (PROF.sottotitolo ? " " + PROF.sottotitolo : "");

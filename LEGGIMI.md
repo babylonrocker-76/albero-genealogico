@@ -43,6 +43,11 @@ Nessuna protezione con password per ora: chiunque raggiunga la porta 5050 vede e
 - Per controllare dal server: `docker logs --tail 50 albero-genealogico` (o il nome del tuo container). All'avvio compare `Albero genealogico [2026-12-07 · ricerca automatica v2]` e `Ricerca automatica sui nomi aggiunti: attiva`; a ogni salvataggio `Dati a mano salvati…` e poi `Ricerca mirata finita: …`.
 - Le persone trovate ma non ancora collegate a te restano nell'albero, accanto al tuo, come «ramo trovato, non ancora collegato a te».
 
+## Eliminare persone e aggiungere fratelli
+
+- **🗑 Elimina** (nella scheda di ogni persona, con conferma): una persona inserita da te viene tolta con i suoi legami; una persona trovata in rete viene **esclusa**, cioè sparisce dall'albero e le ricerche successive (automatiche e complete) non la riportano. Le persone escluse sono in **⋯ → Persone escluse**, da dove si possono ripristinare.
+- **＋ Fratello/Sorella**: la persona nuova ha gli stessi genitori. Se i genitori non sono ancora noti viene creato un «(padre da identificare)» in comune, da completare quando lo scopri. I fratelli di chi sta in fondo all'albero (di solito tu) compaiono accanto a lui/lei; quelli degli antenati sono nella scheda, sezione «Fratelli e sorelle». Ogni fratello aggiunto viene cercato in rete con la ricerca automatica.
+
 ## Più famiglie (🌿 Famiglie)
 
 Nella stessa app puoi tenere alberi separati per famiglie diverse, per esempio quella del ramo materno.
