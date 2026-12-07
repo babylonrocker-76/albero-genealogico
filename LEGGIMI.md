@@ -95,6 +95,8 @@ Dopo ogni ricerca o con **↻ Rianalizza**, l'analisi confronta tutte le fonti:
 | WikiTree | API pubblica ufficiale |
 | Wikidata | endpoint SPARQL pubblico (soprattutto persone note) |
 | Pagine web che indichi tu | scaricate solo se `robots.txt` lo permette, 2 secondi di pausa tra le richieste |
+| Siti del territorio | diocesi, giornale locale, onoranze funebri: si usa la ricerca interna pubblica dei siti WordPress (`/wp-json/wp/v2/search`), solo se `robots.txt` lo permette. Gli articoli trovati vengono letti e le frasi del tipo «nasce a Todi il 25 aprile 1929, da Mellito e Barbara Quaglietti» diventano persone e legami (ipotesi al 60%). L'elenco dei siti è in `famiglia.json`, voce `siti_ricerca` |
+| Ricerca web (facoltativa) | API ufficiale di Brave Search: crea una chiave gratuita su https://brave.com/search/api/ e avvia il container con `-e BRAVE_API_KEY=...`. Le pagine trovate vengono lette come sopra; Facebook, LinkedIn, FamilySearch, Geneanet e simili restano solo come link |
 | FamilySearch, Geni, MyHeritage, Ancestry | i loro termini vietano la raccolta automatica: esporta il tuo albero in GEDCOM e caricalo |
 | Portale Antenati | ricerca con link pronti; registri aperti uno alla volta tramite IIIF; trascrizione assistita (anche con AI) |
 
@@ -124,6 +126,9 @@ python3 analisi.py raccolta.json --io dati_manuali.json   # crea albero.html, si
 ```
 
 ## Problemi
+
+**La ricerca trova poco.** Per un cognome raro come Passagrilli è normale che WikiTree e Wikidata non abbiano nessuno: le informazioni stanno negli atti (Antenati, FamilySearch, archivio di Todi) e nelle pagine locali (necrologi, biografie). Apri «Cerca in rete» → «Prova la connessione alle fonti»: se tutte le voci sono rosse il container non esce su Internet (vedi sotto); se solo WikiTree è rosso con 429 sta limitando le richieste, riprova più tardi.
+
 
 **`RuntimeError: can't start new thread` durante `docker build` o all'avvio.** Succede con le versioni
 di Docker più vecchie della 20.10.10 (per esempio quelle di CentOS/RHEL 7). Il loro filtro di sicurezza

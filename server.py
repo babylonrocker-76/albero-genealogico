@@ -134,6 +134,7 @@ def profilo_nuovo(cognome, luogo, varianti):
         "luoghi_origine": [l.strip() for l in luogo.split(",") if l.strip()],
         "nota_luoghi": "",
         "fonti": fonti,
+        "siti_ricerca": [],
         "creata": time.strftime("%Y-%m-%d %H:%M"),
     }
 
@@ -256,6 +257,8 @@ FONTI_TEST = [
     ("Wikipedia", "https://it.wikipedia.org/w/api.php?action=query&list=search&srsearch=Rossi&srlimit=1&format=json"),
     ("Internet Archive", "https://archive.org/advancedsearch.php?q=Rossi&fl%5B%5D=identifier&rows=1&output=json"),
     ("Portale Antenati", "https://antenati.cultura.gov.it/"),
+    ("Siti locali (es. Diocesi Orvieto-Todi)", "https://www.diocesiorvietotodi.it/wp-json/wp/v2/search?search=Todi&per_page=1"),
+    ("Ricerca web (Brave)", "https://api.search.brave.com/"),
     ("Anthropic (lettura AI)", "https://api.anthropic.com/"),
 ]
 
@@ -535,7 +538,7 @@ if __name__ == "__main__":
         scrivi(f_man, base)
         open(marc_seed, "w").write(time.strftime("%Y-%m-%d %H:%M"))
         print(f"Dati di famiglia iniziali importati: {len(nuovi)} persone", flush=True)
-    marcatore = os.path.join(DATI, ".profilo_" + re.sub(r"\W", "_", PROFILO.get("cognome", "")) + "_v2_avviato")
+    marcatore = os.path.join(DATI, ".profilo_" + re.sub(r"\W", "_", PROFILO.get("cognome", "")) + "_v3_avviato")
     if PROFILO.get("cognome") and THREAD_OK and not os.path.exists(marcatore) and prova_scrittura():
         open(marcatore, "w").write(time.strftime("%Y-%m-%d %H:%M"))
         # primo avvio dell'app dedicata: la ricerca parte da sola con i dati del profilo

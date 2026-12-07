@@ -416,7 +416,7 @@
 </dialog>
 <dialog id="dlgRicerca">
   <h3>Cerca in rete</h3>
-  <div class="nota">Cerca su WikiTree e Wikidata il cognome scelto (e i cognomi dei parenti che hai inserito a mano), legge le pagine web che indichi e i file GEDCOM caricati, poi ricostruisce le parentele. Può richiedere qualche minuto.</div>
+  <div class="nota">Cerca il cognome scelto (e i cognomi dei parenti che hai inserito a mano) su WikiTree e Wikidata, nei siti del territorio (diocesi, giornale locale, onoranze funebri) e, se attiva, in tutto il web. Legge le pagine trovate, i link che indichi e i GEDCOM caricati, poi ricostruisce le parentele. Può richiedere qualche minuto.</div>
   <form id="formRicerca">
     <div class="due">
       <div><label>Cognome da cercare *</label><input name="cognome" required></div>
@@ -882,7 +882,7 @@ function pannello() {
   if ((DATI.esiti || []).length) {
     const tot = DATI.esiti.reduce((a, e) => a + (e.trovati || 0), 0);
     h += `<h2>Ultima ricerca: fonti consultate</h2>${(DATI.varianti || []).length ? `<div class="nota" style="margin-bottom:6px">Cercate anche le varianti: ${esc(DATI.varianti.join(", "))}</div>` : ""}` +
-      DATI.esiti.map(e => `<div class="riga"><span>${esc(e.fonte)}<br><small style="color:var(--muted)">${esc(e.richiesta)}</small></span><span>${e.errore ? `<span class="pill p-bassa" title="${esc(e.errore)}">errore</span>` : `<span class="pill p-${e.trovati ? "alta" : "manuale"}" style="${e.trovati ? "" : "background:#b9b1a3"}">${e.trovati}</span>`}</span></div>`).join("");
+      DATI.esiti.map(e => `<div class="riga"><span>${esc(e.fonte)}<br><small style="color:var(--muted)">${esc(e.richiesta)}</small></span><span>${e.errore ? `<span class="pill p-bassa" title="${esc(e.errore)}">errore</span>` : e.stato === "non attiva" ? `<span class="pill p-manuale" style="background:#b9b1a3" title="${esc(e.nota || "")}">non attiva</span>` : `<span class="pill p-${e.trovati ? "alta" : "manuale"}" style="${e.trovati ? "" : "background:#b9b1a3"}">${e.trovati}</span>`}</span></div>`).join("");
     if (DATI.esiti.every(e => e.errore)) h += `<div class="nota" style="background:#f8e5e1;margin-top:6px">Nessuna fonte ha risposto: il server non riesce a uscire su Internet (proxy, firewall o DNS del container).</div>`;
     else if (!tot) h += `<div class="nota" style="margin-top:6px">Le fonti hanno risposto ma non conoscono questo cognome. Parti dai tuoi dati e dagli atti del Portale Antenati.</div>`;
   }
@@ -1215,7 +1215,7 @@ async function rianalizza() {
   segui();
 }
 function righeEsiti(esiti) {
-  return esiti.map(e => `<div class="riga"><span>${esc(e.fonte)} <small style="color:var(--muted)">· ${esc(e.richiesta)}</small>${e.errore ? `<br><small style="color:var(--bassa)">${esc(e.errore)}</small>` : ""}</span><span>${e.errore ? `<span class="pill p-bassa">errore</span>` : `<span class="pill p-${e.trovati ? "alta" : "manuale"}" style="${e.trovati ? "" : "background:#b9b1a3"}">${e.trovati} trovati</span>`}</span></div>`).join("");
+  return esiti.map(e => `<div class="riga"><span>${esc(e.fonte)} <small style="color:var(--muted)">· ${esc(e.richiesta)}</small>${e.errore ? `<br><small style="color:var(--bassa)">${esc(e.errore)}</small>` : e.nota ? `<br><small style="color:var(--muted)">${esc(e.nota)}</small>` : ""}</span><span>${e.errore ? `<span class="pill p-bassa">errore</span>` : e.stato === "non attiva" ? `<span class="pill p-manuale" style="background:#b9b1a3">non attiva</span>` : `<span class="pill p-${e.trovati ? "alta" : "manuale"}" style="${e.trovati ? "" : "background:#b9b1a3"}">${e.trovati} trovati</span>`}</span></div>`).join("");
 }
 async function segui() {
   const btn = document.getElementById("btnAvvia"), box = document.getElementById("avanz"), dlg = document.getElementById("dlgRicerca");

@@ -11,6 +11,8 @@ services:
     environment:
       # facoltativo: abilita "Leggi l'atto con AI" sugli atti del Portale Antenati
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      # facoltativo: ricerca in tutto il web con l'API di Brave Search (chiave gratuita su brave.com/search/api)
+      - BRAVE_API_KEY=${BRAVE_API_KEY:-}
       # rete aziendale: il proxy per uscire su Internet (lascia vuoto se non serve)
       - HTTP_PROXY=${HTTP_PROXY:-}
       - HTTPS_PROXY=${HTTPS_PROXY:-}

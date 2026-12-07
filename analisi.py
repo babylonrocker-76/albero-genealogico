@@ -56,31 +56,131 @@ NOME = r"[A-ZÀ-Ý][a-zà-ÿ']+(?:\s+[A-ZÀ-Ý][a-zà-ÿ']+){0,2}"
 MAIUSC = r"[A-ZÀ-Ý']{2,}(?:\s+[A-ZÀ-Ý']{2,}){1,3}"
 
 
-def estrai_da_testo(t, idx, cognome):
-    """Estrae persone e legami da un necrologio/articolo. Euristica: confidenza bassa."""
+MESI_IT = {m: i for i, m in enumerate(
+    "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split(), 1)}
+DATA_IT = r"(\d{1,2})(?:°|º)?\s+(" + "|".join(MESI_IT) + r")\s+(\d{4})"
+LUOGO = r"[A-ZÀ-Ý][\w'’à-ÿ]+(?:\s+(?:di|d'|d’|del|della|in|sul|sull')\s*[A-ZÀ-Ý][\w'’à-ÿ]+)?(?:\s+[A-ZÀ-Ý][\w'’à-ÿ]+)?"
+TITOLI = {"don", "mons", "monsignor", "padre", "suor", "dott", "dottssa", "dottor", "dottore", "prof", "profssa",
+          "professor", "professore", "avv", "avvocato", "ing", "geom", "rag", "cav", "sig", "sigra", "signor", "signora", "notaio"}
+
+
+def data_it(m):
+    g, mese, a = m.groups() if hasattr(m, "groups") else m
+    return f"{a}-{MESI_IT[mese.lower()]:02d}-{int(g):02d}"
+
+
+def senza_titoli(nome):
+    """«don Raffaele» -> «Raffaele»: i titoli non fanno parte del nome."""
+    parti = (nome or "").split()
+    while parti and norm(parti[0]).replace(" ", "") in TITOLI:
+        parti = parti[1:]
+    return " ".join(parti)
+
+
+def _dividi(nome_completo, cognomi_n):
+    """Separa nome e cognome. Il cognome della famiglia può stare prima o dopo il nome."""
+    toks = senza_titoli(nome_completo).split()
+    if not toks:
+        return "", ""
+    if norm(toks[-1]) in cognomi_n:
+        return " ".join(toks[:-1]), toks[-1]
+    if norm(toks[0]) in cognomi_n:
+        return " ".join(toks[1:]), toks[0]
+    if len(toks) > 1:
+        return " ".join(toks[:-1]), toks[-1]
+    return toks[0], ""
+
+
+def biografia(testo):
+    """Nascita, genitori, morte ed età scritti in forma discorsiva:
+    «nasce a Todi (PG) il 25 aprile 1929, da Mellito e Barbara Quaglietti»."""
+    out = {}
+    nasc = (r"\b(?:nasce|nacque|[èe] nat[oa]|nat[oa])\s+(?:a|ad|in)\s+(" + LUOGO + r")(?:\s*\([A-Z]{2}\))?\s*,?\s*(?:il|l'|l’)\s*" + DATA_IT,
+            r"\b(?:nasce|nacque|[èe] nat[oa]|nat[oa])\s+(?:il|l'|l’)\s*" + DATA_IT + r"\s*,?\s*(?:a|ad|in)\s+(" + LUOGO + r")")
+    m = re.search(nasc[0], testo)
+    if m:
+        out["nascita"] = {"luogo": m.group(1).strip(), "data": data_it(m.groups()[1:4])}
+        resto = testo[m.end():m.end() + 160]
+    else:
+        m = re.search(nasc[1], testo)
+        if m:
+            out["nascita"] = {"luogo": m.group(4).strip(), "data": data_it(m.groups()[0:3])}
+            resto = testo[m.end():m.end() + 160]
+        else:
+            resto = ""
+    gen = re.match(r"\s*,?\s*(?:[\w\s,]{0,40}?,\s*)?da\s+(" + NOME + r")\s+e\s+(?:da\s+)?(" + NOME + r")", resto)
+    if not gen:
+        gen = re.search(r"\bfigli[oa]\s+di\s+(" + NOME + r")\s+e\s+(?:di\s+)?(" + NOME + r")", testo)
+    if gen:
+        out["padre"], out["madre"] = gen.group(1).strip(), gen.group(2).strip()
+    eta = re.search(r"(?:all'|all’)et[àa] di (\d{1,3}) anni|di anni (\d{1,3})|\b(\d{1,3}) anni\b(?= .{0,30}(?:mancat|scompars|spent|Casa del Padre))", testo)
+    if eta:
+        out["eta"] = int(next(g for g in eta.groups() if g))
+    morte = re.search(r"(?:Casa del Padre|[èe] (?:mort|deceduto|deceduta|mancat|scompars)[oa]?|si [èe] spent[oa]|ci ha lasciat[oi]|[èe] venut[oa] a mancare)", testo)
+    if morte:
+        intorno = testo[max(0, morte.start() - 120):morte.end() + 60]
+        dm = list(re.finditer(DATA_IT, intorno))
+        if dm:
+            out["morte"] = {"data": data_it(dm[0]), "luogo": None}
+    return out
+
+
+def estrai_da_testo(t, idx, cognome, varianti=()):
+    """Estrae persone e legami da un necrologio, una biografia o un articolo. Confidenza bassa:
+    sono ipotesi da verificare sugli atti."""
     persone, genitori, coniugi = [], [], []
     testo = re.sub(r"\s+", " ", t["testo"])
-    cn = norm(cognome)
-    # il defunto: nome in MAIUSCOLO o dopo "è mancato/a", "è scomparso/a"...
+    titolo = re.sub(r"\s+", " ", t.get("titolo") or "")
+    cognomi_n = {norm(cognome)} | {norm(v) for v in varianti}
+    ha_cognome = lambda s: any(c in norm(s) for c in cognomi_n)
     defunto = None
+    # 1. necrologio: nome in MAIUSCOLO
     for m in re.finditer(MAIUSC, testo):
-        if cn in norm(m.group(0)):
+        if ha_cognome(m.group(0)):
             defunto = m.group(0).title()
             break
+    # 2. titolo della pagina: «Don Raffaele Passagrilli è tornato alla Casa del Padre»
+    if not defunto:
+        for m in re.finditer(r"(?:(?:Don|Mons\.?|Dott\.?|Prof\.?|Suor|Padre|Avv\.?)\s+)?" + NOME, titolo):
+            if ha_cognome(m.group(0)) and len(senza_titoli(m.group(0)).split()) >= 2:
+                defunto = m.group(0)
+                break
+    # 3. «è mancato ...», «si è spento ...»
     if not defunto:
         m = re.search(r"(?:è (?:mancat|scompars|venut[oa] a mancare|decedut)[oa]?|ci ha lasciat[io]|si è spent[oa])\s*(?:\w+\s+){0,3}?(" + NOME + ")", testo)
-        if m and cn in norm(m.group(1)):
+        if m and ha_cognome(m.group(1)):
             defunto = m.group(1)
+    bio = biografia(testo)
+    # 4. pagina generica: il primo nome completo con il cognome, solo se ci sono dati biografici
+    if not defunto and (bio.get("nascita") or bio.get("padre")):
+        for m in re.finditer(r"(?:(?:Don|Mons\.?|Dott\.?|Prof\.?|Suor|Padre|Avv\.?)\s+)?" + NOME, testo):
+            if ha_cognome(m.group(0)) and len(senza_titoli(m.group(0)).split()) >= 2:
+                defunto = m.group(0)
+                break
     if not defunto:
         return persone, genitori, coniugi
-    eta = re.search(r"di anni (\d{1,3})", testo)
-    sesso = "F" if re.search(r"\b(mancata|scomparsa|deceduta|spenta|vedova|ved\.)", testo) else "M"
+    nome_d, cog_d = _dividi(defunto, cognomi_n)
+    if not nome_d:
+        return persone, genitori, coniugi
+    titolo_d = defunto.split()[0] if norm(defunto.split()[0]).replace(" ", "") in TITOLI else ""
+    eta = bio.get("eta")
+    if re.search(r"\b(?:Don|Padre|Mons)\b", defunto) or re.search(r"\b(?:nato|figlio)\b", testo):
+        sesso = "M"
+    elif re.search(r"\b(?:Suor)\b", defunto) or re.search(r"\b(mancata|scomparsa|deceduta|spenta|vedova|ved\.|nata|figlia)\b", testo):
+        sesso = "F"
+    else:
+        sesso = "M"
     base = f"testo:{idx}"
-    parti = defunto.split()
-    d = {"id": base + ":0", "nome": " ".join(parti[:-1]) if norm(parti[-1]) == cn else " ".join(parti[1:]),
-         "cognome": cognome, "sesso": sesso, "nascita": {"data": None, "luogo": None},
-         "morte": {"data": None, "luogo": None}, "fonte": "testo", "url": t["url"],
-         "nota": f"Necrologio/articolo: «{t.get('titolo', '')[:80]}»" + (f", di anni {eta.group(1)}" if eta else "")}
+    nascita = bio.get("nascita") or {"data": None, "luogo": None}
+    morte = bio.get("morte") or {"data": None, "luogo": None}
+    if eta and nascita.get("data") and not morte.get("data"):
+        morte = {"data": "~" + str(int(nascita["data"][:4]) + eta), "luogo": None}
+    elif eta and morte.get("data") and not nascita.get("data"):
+        nascita = {"data": "~" + str(int(morte["data"][:4]) - eta), "luogo": None}
+    d = {"id": base + ":0", "nome": nome_d, "cognome": cog_d or cognome, "sesso": sesso,
+         "nascita": nascita, "morte": morte, "fonte": "testo", "url": t["url"],
+         "nota": f"Da «{(titolo or t['url'])[:90]}»" + (f"; nella pagina è «{titolo_d}»" if titolo_d else "")
+                 + (f"; {eta} anni alla morte" if eta else "")}
     persone.append(d)
     contatore = [0]
 
@@ -91,10 +191,21 @@ def estrai_da_testo(t, idx, cognome):
             cog, nome = toks[-1], " ".join(toks[:-1])
         p = {"id": f"{base}:{contatore[0]}", "nome": nome, "cognome": cog or "", "sesso": sesso_,
              "nascita": {"data": None, "luogo": None}, "morte": {"data": None, "luogo": None},
-             "fonte": "testo", "url": t["url"], "nota": "citato nel necrologio di " + defunto}
+             "fonte": "testo", "url": t["url"], "nota": f"citato/a nella pagina su {nome_d} {d['cognome']}"}
         persone.append(p)
         return p
 
+    # genitori dichiarati («nasce ... da Mellito e Barbara Quaglietti», «figlio di ...»)
+    if bio.get("padre"):
+        toks = bio["padre"].split()
+        pa = nuova(bio["padre"], "M", None if len(toks) > 1 and ha_cognome(toks[-1]) else d["cognome"])
+        genitori.append((d["id"], pa["id"], "padre", 0.6, "biografia: «nato da …» nella pagina"))
+    if bio.get("madre"):
+        toks = bio["madre"].split()
+        ma = nuova(bio["madre"], "F", None if len(toks) > 1 else "")
+        genitori.append((d["id"], ma["id"], "madre", 0.6, "biografia: «nato da …» nella pagina"))
+        if bio.get("padre"):
+            coniugi.append((pa["id"], ma["id"], 0.55, "genitori dello stesso figlio nella biografia"))
     # coniuge
     m = re.search(r"\b(?:la (?:moglie|consorte)|il (?:marito|consorte))\s+(" + NOME + ")", testo)
     if m:
@@ -106,15 +217,15 @@ def estrai_da_testo(t, idx, cognome):
         coniugi.append((d["id"], c["id"], 0.45, "«vedova …» nel necrologio"))
     # figli
     m = re.search(r"\b(?:i|le|il|la) (?:figli[oae]?)\s+(.+?)(?:[.;]|\b(?:i nipoti|le nipoti|i fratelli|le sorelle|il genero|la nuora|i parenti|e (?:i|gli|le) (?:nipoti|parenti)))", testo)
-    if m:
+    if m and not re.match(r"\s*di\b", m.group(1)):
         for frammento in re.split(r",|\se\s", m.group(1)):
             frammento = re.split(r"\scon\s", frammento.strip())[0]  # "Anna con Marco": Marco è il partner
             n = re.match(NOME, frammento)
             if not n:
                 continue
             nome = n.group(0)
-            ha_cognome = len(nome.split()) > 1
-            f = nuova(nome, "", None if ha_cognome else (cognome if sesso == "M" else ""))
+            ha_c = len(nome.split()) > 1
+            f = nuova(nome, "", None if ha_c else (d["cognome"] if sesso == "M" else ""))
             genitori.append((f["id"], d["id"], "padre" if sesso == "M" else "madre", 0.45,
                              "elencato/a tra i figli nel necrologio"))
     return persone, genitori, coniugi
@@ -125,7 +236,7 @@ def stessa_persona(a, b):
     """Probabilità (0..1) che due schede descrivano la stessa persona."""
     if norm(a.get("cognome")) != norm(b.get("cognome")) or not norm(a.get("cognome")):
         return 0
-    na, nb = norm(a.get("nome")).split(), norm(b.get("nome")).split()
+    na, nb = norm(senza_titoli(a.get("nome"))).split(), norm(senza_titoli(b.get("nome"))).split()
     if not na or not nb or na[0] != nb[0]:
         return 0
     if a.get("sesso") and b.get("sesso") and a["sesso"] != b["sesso"]:
@@ -194,7 +305,7 @@ def analizza(raccolta, io=None, soglia_fusione=0.7):
         coniugi_raw.append((c["a"], c["b"], float(c.get("confidenza", 1.0)),
                             "da " + c["atto"] if c.get("atto") else c.get("motivo") or "inserito a mano"))
     for i, t in enumerate(raccolta.get("testi", [])):
-        ps, gs, cs = estrai_da_testo(t, i, cognome)
+        ps, gs, cs = estrai_da_testo(t, i, cognome, raccolta.get("varianti") or [])
         schede += ps
         genitori_raw += gs
         coniugi_raw += cs
@@ -205,7 +316,7 @@ def analizza(raccolta, io=None, soglia_fusione=0.7):
     uf = UF()
     gruppi = defaultdict(list)
     for p in schede:
-        nn = norm(p.get("nome")).split()
+        nn = norm(senza_titoli(p.get("nome"))).split()
         gruppi[(norm(p.get("cognome")), nn[0] if nn else "")].append(p)
     fusioni = 0
     for g in gruppi.values():
@@ -469,7 +580,7 @@ def possibili_doppioni(persone, legami):
     """Coppie simili ma NON unite automaticamente: da confermare a mano."""
     gruppi = defaultdict(list)
     for p in persone.values():
-        k = (chiave_fonetica(p["cognome"]), chiave_fonetica(p["nome"]))
+        k = (chiave_fonetica(p["cognome"]), chiave_fonetica(senza_titoli(p["nome"])))
         if all(k):
             gruppi[k].append(p)
     out = []
@@ -481,7 +592,7 @@ def possibili_doppioni(persone, legami):
                     continue
                 ya, yb = anno(a["nascita"]), anno(b["nascita"])
                 motivi, s = [], 0.3
-                if norm(a["cognome"]) != norm(b["cognome"]) or norm(a["nome"]) != norm(b["nome"]):
+                if norm(a["cognome"]) != norm(b["cognome"]) or norm(senza_titoli(a["nome"])) != norm(senza_titoli(b["nome"])):
                     motivi.append("nomi simili (grafia diversa)")
                 if ya and yb:
                     d = abs(ya - yb)
@@ -492,11 +603,16 @@ def possibili_doppioni(persone, legami):
                 else:
                     motivi.append("anno di nascita mancante in una delle due")
                 la, lb = norm(a["nascita"].get("luogo")).split()[:1], norm(b["nascita"].get("luogo")).split()[:1]
+                luoghi = lambda p: {norm((p.get(e) or {}).get("luogo")).split()[0] for e in ("nascita", "morte")
+                                    if norm((p.get(e) or {}).get("luogo"))}
                 if la and la == lb:
                     s += 0.15
                     motivi.append("stesso luogo")
                 elif la and lb:
                     s -= 0.15
+                elif luoghi(a) & luoghi(b):
+                    s += 0.1
+                    motivi.append("legati allo stesso luogo")
                 genitori_a = {persone[l["genitore"]]["nome"] for l in legami.values() if l["figlio"] == a["id"]}
                 genitori_b = {persone[l["genitore"]]["nome"] for l in legami.values() if l["figlio"] == b["id"]}
                 if genitori_a & genitori_b:

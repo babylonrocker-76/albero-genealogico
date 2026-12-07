@@ -60,8 +60,8 @@ def dettaglio(testo):
     _emetti("P", PROG)
 
 
-def esito(fonte, richiesta, trovati, errore=None, nota=""):
-    stato = "errore" if errore else ("ok" if trovati else "nessun risultato")
+def esito(fonte, richiesta, trovati, errore=None, nota="", stato=None):
+    stato = stato or ("errore" if errore else ("ok" if trovati else "nessun risultato"))
     ESITI.append({"fonte": fonte, "richiesta": richiesta, "trovati": trovati, "stato": stato,
                   "errore": errore, "nota": nota})
     _emetti("E", ESITI[-1])
@@ -94,7 +94,7 @@ def consentito(url):
     return True if rp is None else rp.can_fetch(UA, url)
 
 
-def scarica(url, rispetta_robots=True, timeout=30):
+def scarica(url, rispetta_robots=True, timeout=30, intestazioni=None):
     if rispetta_robots and not consentito(url):
         log(f"  [robots.txt] accesso non consentito, salto: {url}")
         return None
@@ -102,7 +102,7 @@ def scarica(url, rispetta_robots=True, timeout=30):
     if host in BLOCCATI:
         ULTIMO_ERRORE[0] = f"{host} sta limitando le richieste (429): saltato, riprova più tardi"
         return None
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "it,en"})
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "it,en", **(intestazioni or {})})
     ULTIMO_ERRORE[0] = None
     for tentativo in range(4):
         attesa = PAUSA_SITO.get(host, PAUSA) - (time.time() - _ultimo_accesso.get(host, 0))
@@ -480,31 +480,114 @@ class _Testo(HTMLParser):
             self.parti.append(d)
 
 
-def pagine(urls, cognome):
-    log(f"Pagine web: {len(urls)} indirizzi da analizzare")
+def _paragrafi_utili(testo, cognomi):
+    par = testo.split("\n")
+    utili = set()
+    for i, riga in enumerate(par):
+        if any(norm(c) in norm(riga) for c in cognomi):
+            utili.update(range(max(0, i - 2), min(len(par), i + 3)))
+    return "\n".join(par[i] for i in sorted(utili))
+
+
+GIA_LETTE = set()
+
+
+def pagine(urls, cognome, fonte="Pagine web indicate", cognomi=None, rispetta_robots=True):
+    """Scarica le pagine (se robots.txt lo consente) e tiene i paragrafi che citano il cognome."""
+    cognomi = cognomi or [cognome]
+    log(f"{fonte}: {len(urls)} indirizzi da leggere")
     out = []
     for i, u in enumerate(urls):
+        if u in GIA_LETTE:
+            continue
+        GIA_LETTE.add(u)
         dettaglio(f"pagina {i + 1} di {len(urls)}")
-        html = scarica(u)
+        html = scarica(u, rispetta_robots=rispetta_robots)
         if not html:
             continue
         p = _Testo()
-        p.feed(html)
+        try:
+            p.feed(html)
+        except Exception:
+            continue
         testo = re.sub(r"[ \t]+", " ", "".join(p.parti))
         testo = re.sub(r"\n\s*\n+", "\n", testo).strip()
-        if norm(cognome) not in norm(testo):
+        if not any(norm(c) in norm(testo) for c in cognomi):
             log(f"  il cognome non compare, scarto: {u}")
             continue
-        # conserva solo i paragrafi che citano il cognome (+ contesto)
-        par = testo.split("\n")
-        utili = set()
-        for i, riga in enumerate(par):
-            if norm(cognome) in norm(riga):
-                utili.update(range(max(0, i - 2), min(len(par), i + 3)))
-        out.append({"url": u, "titolo": p.titolo.strip(),
-                    "testo": "\n".join(par[i] for i in sorted(utili))})
-    esito("Pagine web indicate", f"{len(urls)} indirizzi", len(out))
+        out.append({"url": u, "titolo": re.sub(r"\s+", " ", p.titolo).strip(), "fonte": fonte,
+                    "testo": _paragrafi_utili(testo, cognomi)[:6000]})
+    esito(fonte, f"{len(urls)} indirizzi", len(out))
     return out
+
+
+# --------------------------------------------------------------------------- siti locali
+def _pulisci_html(s):
+    import html as _h
+    return _h.unescape(re.sub(r"<[^>]+>", "", s or "")).strip()
+
+
+def siti_locali(cognomi, siti, max_per_sito=15):
+    """Siti del territorio (diocesi, giornali locali, onoranze funebri) che usano WordPress:
+    la loro ricerca interna è pubblica (/wp-json/wp/v2/search). Restituisce gli articoli trovati."""
+    trovati = []
+    for s in siti:
+        base = s["url"].rstrip("/")
+        nome = s.get("nome") or urllib.parse.urlparse(base).netloc
+        passo("Siti locali", nome)
+        n = 0
+        errore = None
+        for c in cognomi:
+            url = base + "/wp-json/wp/v2/search?" + urllib.parse.urlencode({"search": c, "per_page": 50})
+            txt = scarica(url)
+            if not txt:
+                errore = ULTIMO_ERRORE[0] or "robots.txt non consente la ricerca o il sito non risponde"
+                continue
+            try:
+                risultati = json.loads(txt)
+            except ValueError:
+                errore = "la ricerca del sito non risponde in formato WordPress"
+                continue
+            for r in risultati[:max_per_sito] if isinstance(risultati, list) else []:
+                if r.get("url") and r.get("type") in (None, "post", "page") and all(t["url"] != r["url"] for t in trovati):
+                    trovati.append({"url": r["url"], "titolo": _pulisci_html(r.get("title")), "sito": nome})
+                    n += 1
+        esito(f"Sito locale: {nome}", ", ".join(cognomi), n, None if n else errore)
+    return trovati
+
+
+# --------------------------------------------------------------------------- ricerca web (facoltativa)
+# Siti che vietano la lettura automatica: li segnaliamo come link, senza scaricarli.
+SOLO_LINK = ("facebook.com", "instagram.com", "linkedin.com", "familysearch.org", "myheritage", "geni.com",
+             "ancestry.", "geneanet.org", "findagrave.com", "billiongraves.com", "x.com", "twitter.com", "tiktok.com")
+
+
+def ricerca_web(domande, massimo=40):
+    """Ricerca sul web con l'API ufficiale di Brave Search (serve BRAVE_API_KEY: il piano gratuito basta).
+    Senza chiave la fonte viene saltata."""
+    chiave = os.environ.get("BRAVE_API_KEY", "").strip()
+    if not chiave:
+        esito("Ricerca web (Brave)", "non attiva", 0, stato="non attiva",
+              nota="per cercare in tutto il web imposta BRAVE_API_KEY nel container (chiave gratuita su brave.com/search/api)")
+        return []
+    trovati = []
+    for q in domande:
+        passo("Ricerca web (Brave)", q)
+        url = "https://api.search.brave.com/res/v1/web/search?" + urllib.parse.urlencode(
+            {"q": q, "count": 20, "country": "IT", "search_lang": "it"})
+        txt = scarica(url, rispetta_robots=False, intestazioni={"Accept": "application/json", "X-Subscription-Token": chiave})
+        n = 0
+        if txt:
+            try:
+                for r in (json.loads(txt).get("web") or {}).get("results", []):
+                    if r.get("url") and all(t["url"] != r["url"] for t in trovati):
+                        trovati.append({"url": r["url"], "titolo": _pulisci_html(r.get("title")),
+                                        "estratto": _pulisci_html(r.get("description"))})
+                        n += 1
+            except ValueError:
+                pass
+        esito("Ricerca web (Brave)", q, n, None if txt else (ULTIMO_ERRORE[0] or "risposta vuota"))
+    return trovati[:massimo]
 
 
 # --------------------------------------------------------------------------- main
@@ -524,11 +607,19 @@ def main():
     ap.add_argument("--no-varianti", action="store_true", help="non cercare le varianti grafiche del cognome")
     ap.add_argument("--varianti", help="varianti da cercare, separate da virgola (sostituiscono quelle automatiche)")
     ap.add_argument("--profilo", help="file famiglia.json con fonti mirate per la famiglia")
+    ap.add_argument("--no-siti", action="store_true", help="non cercare nei siti locali del profilo")
+    ap.add_argument("--no-web", action="store_true", help="non usare la ricerca web (Brave)")
     ap.add_argument("--out", default="raccolta.json")
     a = ap.parse_args()
 
     persone, testi = [], []
     altri_cognomi = []
+    prof = {}
+    if a.profilo and os.path.exists(a.profilo):
+        try:
+            prof = json.load(open(a.profilo, encoding="utf-8"))
+        except ValueError:
+            prof = {}
     if a.io:
         for p in json.load(open(a.io, encoding="utf-8")).get("persone", []):
             c = (p.get("cognome") or "").strip()
@@ -540,7 +631,9 @@ def main():
 
     def stima(n_var):
         n = len([a.cognome] + altri_cognomi) + n_var
-        return (0 if a.no_wikitree else n) + (0 if a.no_wikidata else n + 1) + 2 + len(a.gedcom) + (1 if urls_lista else 0)
+        siti = 0 if a.no_siti else len(prof.get("siti_ricerca") or []) + 1
+        web = 0 if a.no_web else (7 if os.environ.get("BRAVE_API_KEY") else 0)
+        return (0 if a.no_wikitree else n) + (0 if a.no_wikidata else n + 1) + 2 + len(a.gedcom) + (1 if urls_lista else 0) + siti + web
     PROG["totale"] = stima(6)
     if not a.no_wikitree:
         passo("WikiTree", a.cognome)
@@ -578,6 +671,37 @@ def main():
     if urls_lista:
         passo("Pagine web indicate", f"{len(urls_lista)} indirizzi")
         testi += pagine(urls_lista, a.cognome)
+
+    # Siti del territorio e ricerca web: è qui che si trovano necrologi, biografie, articoli
+    cognomi_famiglia = [a.cognome] + [v for v in var if v.lower() != a.cognome.lower()]
+    siti = prof.get("siti_ricerca") or []
+    if siti and not a.no_siti:
+        articoli = siti_locali(cognomi_famiglia, siti)
+        if articoli:
+            passo("Siti locali", f"lettura di {len(articoli)} articoli")
+            letti = pagine([x["url"] for x in articoli], a.cognome, "Siti locali (articoli)", cognomi_famiglia)
+            testi += letti
+            letti_url = {t["url"] for t in letti}
+            for x in articoli:
+                if x["url"] in letti_url:
+                    citazioni.append({"fonte": "Sito locale: " + x["sito"], "titolo": x["titolo"], "url": x["url"],
+                                      "estratto": next((t["testo"][:200] for t in letti if t["url"] == x["url"]), "")})
+    if not a.no_web:
+        luogo = a.luogo or prof.get("luogo_ricerca") or ""
+        domande = [f'"{a.cognome}"']
+        domande += [f'"{a.cognome}" {l}' for l in ([luogo] if luogo else []) + (prof.get("luoghi_origine") or [])[:2] if l]
+        domande += [f'"{a.cognome}" necrologio', f'"{a.cognome}" nato OR nata OR figlio OR figlia']
+        domande = list(dict.fromkeys(domande))[:6]
+        risultati = ricerca_web(domande)
+        if risultati:
+            da_leggere = [r["url"] for r in risultati if not any(d in r["url"] for d in SOLO_LINK)]
+            passo("Ricerca web", f"lettura di {len(da_leggere)} pagine")
+            letti = pagine(da_leggere, a.cognome, "Ricerca web (pagine lette)", cognomi_famiglia)
+            testi += letti
+            letti_url = {t["url"] for t in letti}
+            for r in risultati:
+                if r["url"] in letti_url or any(d in r["url"] for d in SOLO_LINK):
+                    citazioni.append({"fonte": "Ricerca web", "titolo": r["titolo"], "url": r["url"], "estratto": r["estratto"]})
 
     unici = {}
     for p in persone:

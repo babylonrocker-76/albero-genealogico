@@ -12,6 +12,7 @@ services:
       - ./dati:/dati
     environment:
       - ANTHROPIC_API_KEY
+      - BRAVE_API_KEY
       - HTTP_PROXY
       - HTTPS_PROXY
       - NO_PROXY

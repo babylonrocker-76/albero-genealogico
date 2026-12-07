@@ -145,5 +145,22 @@
   "email_stato_civile": "stato.civile@comune.todi.pg.it",
   "nota": "Secondo chi ci ha scritto di recente, l'archivio risponde in circa un giorno lavorativo. I certificati di stato civile con più di 100 anni costano dai 150 ai 300 euro, mentre una copia non certificata dall'Archivio Storico è stata fornita gratis.",
   "modello_email": "Oggetto: Ricerca genealogica famiglia Passagrilli di Asproli\n\nGentile Archivio Storico del Comune di Todi,\n\nsto ricostruendo la storia della mia famiglia, Passagrilli, originaria di Asproli. Vorrei sapere se nei registri parrocchiali di San Michele Arcangelo di Asproli (matrimoni 1776–1860, morti 1775–1860) e negli altri registri conservati compaiono persone con il cognome Passagrilli (anche scritto Passagrillo o Pasagrilli), e come posso consultarli o riceverne copia non certificata per uso personale di ricerca.\n\nLe persone più antiche che conosco sono: Domenico Passagrilli, nato ad Asproli, figlio di Daniele Passagrilli e Anastasia Tacchio, sposato con Gelsomina Dilio (di Civitella d'Agliano). I suoi fratelli erano Rutilio, Raffaele e Chiara (sposata con il notaio Contili). Un nipote, don Raffaele Passagrilli, era sacerdote a Todi.\n\nGrazie per l'aiuto.\nCordiali saluti,\n[nome e cognome]\n[recapito]"
- }
+ },
+ "siti_ricerca": [
+  {
+   "nome": "Diocesi di Orvieto-Todi",
+   "url": "https://www.diocesiorvietotodi.it",
+   "descrizione": "Notizie della diocesi: biografie e necrologi di sacerdoti e religiosi (es. don Raffaele Passagrilli)."
+  },
+  {
+   "nome": "Il TamTam (giornale di Todi)",
+   "url": "https://iltamtam.it",
+   "descrizione": "Periodico locale di Todi: articoli, ricorrenze, necrologi."
+  },
+  {
+   "nome": "Onoranze funebri Serafini (Todi)",
+   "url": "https://www.impresafunebreserafinitodi.it",
+   "descrizione": "Manifesti funebri recenti della zona di Todi."
+  }
+ ]
 }
