@@ -6,7 +6,7 @@
 <title>Albero genealogico</title>
 <style>
   :root {
-    --bg:#eee8da; --carta:#fffdf8; --ink:#2a2724; --muted:#7f776a; --line:#e1d9c9;
+    --bg:#e4d9c3; --carta:#fffdf8; --ink:#2a2724; --muted:#7f776a; --line:#e1d9c9;
     --alta:#5b7f52; --media:#c39a45; --bassa:#b6503a; --manuale:#3f3832; --accento:#4f6a52; --accento-scuro:#3d5541;
     --uomo:#5f7893; --donna:#b4768a; --neutro:#8c8578; --oro:#c4a062; --rosso:#b5452f;
     --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
@@ -26,7 +26,7 @@
 
   /* sfondo zen (fisso: non si sposta con l'albero) */
   .zen { position:absolute; inset:0; z-index:0; pointer-events:none; overflow:hidden; contain:strict; will-change:transform;
-    background:radial-gradient(ellipse at 70% 18%, #f8f4ea 0%, transparent 55%), radial-gradient(ellipse at 15% 95%, #e6dfcf 0%, transparent 60%), linear-gradient(180deg,#f3eee3 0%, #ebe4d4 100%); }
+    background:radial-gradient(ellipse at 72% 20%, rgba(244,200,168,.6) 0%, transparent 50%), radial-gradient(ellipse at 90% 95%, rgba(126,156,112,.42) 0%, transparent 55%), radial-gradient(ellipse at 10% 15%, rgba(226,168,184,.28) 0%, transparent 45%), radial-gradient(ellipse at 15% 95%, #cfc1a0 0%, transparent 60%), linear-gradient(180deg,#e9dcc4 0%, #d9cbae 100%); }
   .zen svg { position:absolute; overflow:visible; }
   .zen .z-fondo { left:0; right:0; bottom:0; width:100%; height:62%; overflow:hidden; }
   .zen .z-enso { top:88px; right:7%; width:min(300px,46vw); height:auto; aspect-ratio:1; }
@@ -57,9 +57,9 @@
   #vista.trascina { cursor:grabbing; }
   #mondo.anima { transition:transform .45s cubic-bezier(.2,.7,.2,1); }
   svg { width:100%; height:100%; display:block; }
-  .fascia { fill:rgba(255,253,246,.34); }
-  .gen { font:600 13px var(--serif); letter-spacing:.2em; text-transform:uppercase; fill:#7f7666; paint-order:stroke; stroke:#f1ece1; stroke-width:5px; stroke-linejoin:round; }
-  .gen-sub { font:italic 12px var(--serif); fill:#978e7f; paint-order:stroke; stroke:#f1ece1; stroke-width:4px; }
+  .fascia { fill:rgba(255,250,238,.28); }
+  .gen { font:600 13px var(--serif); letter-spacing:.2em; text-transform:uppercase; fill:#7f7666; paint-order:stroke; stroke:#e6dcc8; stroke-width:5px; stroke-linejoin:round; }
+  .gen-sub { font:italic 12px var(--serif); fill:#978e7f; paint-order:stroke; stroke:#e6dcc8; stroke-width:4px; }
 
   /* linee */
   .legame { fill:none; stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round; opacity:.9; }
@@ -210,12 +210,12 @@
         </mask>
       </defs>
       <!-- montagne lontane, inchiostro diluito -->
-      <g opacity=".45" filter="url(#zSfuma)">
-        <path d="M0 540 C 160 450 260 400 380 440 S 600 350 720 400 S 960 490 1100 420 S 1380 320 1600 400 V 640 H 0 Z" fill="#cfc7b5"/>
-        <path d="M0 600 C 200 540 340 520 520 560 S 820 490 1000 540 S 1360 490 1600 540 V 680 H 0 Z" fill="#d9d2c1"/>
+      <g opacity=".7" filter="url(#zSfuma)">
+        <path d="M0 540 C 160 450 260 400 380 440 S 600 350 720 400 S 960 490 1100 420 S 1380 320 1600 400 V 640 H 0 Z" fill="#a9b7a5"/>
+        <path d="M0 600 C 200 540 340 520 520 560 S 820 490 1000 540 S 1360 490 1600 540 V 680 H 0 Z" fill="#c3c4a8"/>
       </g>
       <!-- sabbia rastrellata -->
-      <g mask="url(#zMaschera)" fill="none" stroke="#b3a88f" stroke-width="1.3" opacity=".42">
+      <g mask="url(#zMaschera)" fill="none" stroke="#9a8a69" stroke-width="1.4" opacity=".55">
         <path d="M0 600 Q 200 593 400 600 T 800 600 T 1200 600 T 1600 600"/>
         <path d="M0 618 Q 200 611 400 618 T 800 618 T 1200 618 T 1600 618"/>
         <path d="M0 636 Q 200 629 400 636 T 800 636 T 1200 636 T 1600 636"/>
@@ -241,32 +241,32 @@
         <path d="M0 996 Q 200 989 400 996 T 800 996 T 1200 996 T 1600 996"/>
       </g>
       <!-- cerchi attorno alle pietre -->
-      <g fill="none" stroke="#b3a88f" stroke-width="1.3" opacity=".42">
+      <g fill="none" stroke="#9a8a69" stroke-width="1.4" opacity=".55">
         <ellipse cx="470" cy="860" rx="70" ry="46"/><ellipse cx="470" cy="860" rx="90" ry="64"/><ellipse cx="470" cy="860" rx="110" ry="82"/><ellipse cx="470" cy="860" rx="130" ry="100"/><ellipse cx="470" cy="860" rx="150" ry="118"/><ellipse cx="470" cy="860" rx="170" ry="136"/>
         <ellipse cx="1130" cy="790" rx="56" ry="37"/><ellipse cx="1130" cy="790" rx="78" ry="51"/><ellipse cx="1130" cy="790" rx="100" ry="66"/><ellipse cx="1130" cy="790" rx="122" ry="80"/><ellipse cx="1130" cy="790" rx="144" ry="94"/>
         <ellipse cx="790" cy="935" rx="32" ry="21"/><ellipse cx="790" cy="935" rx="46" ry="29"/><ellipse cx="790" cy="935" rx="62" ry="37"/><ellipse cx="790" cy="935" rx="76" ry="45"/>
       </g>
-      <g opacity=".5">
+      <g opacity=".72">
         <g transform="translate(470 860) scale(1.0)"><ellipse cx="6" cy="10" rx="72" ry="15" fill="#a59a84" opacity=".45" filter="url(#zSfuma)"/>
-          <path d="M-62 8 C -64 -34 -32 -60 4 -58 C 44 -56 70 -30 62 8 C 28 18 -28 18 -62 8 Z" fill="#8f877a"/>
-          <path d="M-46 -28 C -28 -48 8 -52 32 -42 C 16 -34 -16 -32 -46 -28 Z" fill="#7e8a6a" opacity=".8"/></g>
+          <path d="M-62 8 C -64 -34 -32 -60 4 -58 C 44 -56 70 -30 62 8 C 28 18 -28 18 -62 8 Z" fill="#7d7468"/>
+          <path d="M-46 -28 C -28 -48 8 -52 32 -42 C 16 -34 -16 -32 -46 -28 Z" fill="#6c8a52" opacity=".9"/></g>
         <g transform="translate(1130 790) scale(0.8)"><ellipse cx="6" cy="10" rx="72" ry="15" fill="#a59a84" opacity=".45" filter="url(#zSfuma)"/>
-          <path d="M-62 8 C -64 -34 -32 -60 4 -58 C 44 -56 70 -30 62 8 C 28 18 -28 18 -62 8 Z" fill="#8f877a"/>
-          <path d="M-46 -28 C -28 -48 8 -52 32 -42 C 16 -34 -16 -32 -46 -28 Z" fill="#7e8a6a" opacity=".8"/></g>
+          <path d="M-62 8 C -64 -34 -32 -60 4 -58 C 44 -56 70 -30 62 8 C 28 18 -28 18 -62 8 Z" fill="#7d7468"/>
+          <path d="M-46 -28 C -28 -48 8 -52 32 -42 C 16 -34 -16 -32 -46 -28 Z" fill="#6c8a52" opacity=".9"/></g>
         <g transform="translate(790 935) scale(0.45)"><ellipse cx="6" cy="10" rx="72" ry="15" fill="#a59a84" opacity=".45" filter="url(#zSfuma)"/>
-          <path d="M-62 8 C -64 -34 -32 -60 4 -58 C 44 -56 70 -30 62 8 C 28 18 -28 18 -62 8 Z" fill="#8f877a"/>
-          <path d="M-46 -28 C -28 -48 8 -52 32 -42 C 16 -34 -16 -32 -46 -28 Z" fill="#7e8a6a" opacity=".8"/></g>
+          <path d="M-62 8 C -64 -34 -32 -60 4 -58 C 44 -56 70 -30 62 8 C 28 18 -28 18 -62 8 Z" fill="#7d7468"/>
+          <path d="M-46 -28 C -28 -48 8 -52 32 -42 C 16 -34 -16 -32 -46 -28 Z" fill="#6c8a52" opacity=".9"/></g>
       </g>
-      <rect x="0" y="380" width="1600" height="620" filter="url(#zGrana)" opacity=".18"/>
+      <rect x="0" y="380" width="1600" height="620" filter="url(#zGrana)" opacity=".24"/>
     </svg>
 
     <!-- sole ed ensō -->
     <svg class="z-enso" viewBox="1150 70 360 360" xmlns="http://www.w3.org/2000/svg">
-      <defs><radialGradient id="zSole" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#d9826a" stop-opacity=".30"/><stop offset=".7" stop-color="#d9826a" stop-opacity=".14"/><stop offset="1" stop-color="#d9826a" stop-opacity="0"/></radialGradient></defs>
+      <defs><radialGradient id="zSole" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#e0704f" stop-opacity=".48"/><stop offset=".7" stop-color="#e0704f" stop-opacity=".24"/><stop offset="1" stop-color="#d9826a" stop-opacity="0"/></radialGradient></defs>
       <circle cx="1330" cy="250" r="112" fill="url(#zSole)"/>
       <g filter="url(#zPennello)" fill="none" stroke="#2a2724" stroke-linecap="round">
-        <path d="M1222 296 A 148 148 0 1 1 1302 392" stroke-width="16" opacity=".13"/>
-        <path d="M1232 288 A 138 138 0 1 1 1328 386" stroke-width="5" opacity=".12"/>
+        <path d="M1222 296 A 148 148 0 1 1 1302 392" stroke-width="16" opacity=".22"/>
+        <path d="M1232 288 A 138 138 0 1 1 1328 386" stroke-width="5" opacity=".2"/>
         <path d="M1302 392 q 14 2 26 -2" stroke-width="8" opacity=".1"/>
       </g>
     </svg>
@@ -274,24 +274,24 @@
     <!-- ramo di ciliegio -->
     <svg class="z-ramo" viewBox="0 60 480 400" xmlns="http://www.w3.org/2000/svg">
       <defs><g id="zFiore"><circle r="4.2" cx="0" cy="-5"/><circle r="4.2" cx="4.8" cy="-1.5"/><circle r="4.2" cx="3" cy="4"/><circle r="4.2" cx="-3" cy="4"/><circle r="4.2" cx="-4.8" cy="-1.5"/></g></defs>
-      <g filter="url(#zPennello)" fill="none" stroke="#3a332d" stroke-linecap="round" opacity=".42">
+      <g filter="url(#zPennello)" fill="none" stroke="#3a2e27" stroke-linecap="round" opacity=".6">
         <path d="M-20 150 C 80 160 150 190 230 250 S 360 330 430 330" stroke-width="9"/>
         <path d="M230 250 C 250 300 250 350 230 400" stroke-width="5"/>
         <path d="M120 170 C 150 120 200 100 250 95" stroke-width="4.5"/>
         <path d="M340 305 C 370 280 400 270 440 270" stroke-width="3.5"/>
         <path d="M60 158 C 80 200 80 240 70 280" stroke-width="3.5"/>
       </g>
-      <g fill="#e9aebb" opacity=".7">
+      <g fill="#e88aa1" opacity=".88">
         <use href="#zFiore" transform="translate(250 95) scale(1.4)"/><use href="#zFiore" transform="translate(205 102) scale(1.1)"/>
         <use href="#zFiore" transform="translate(232 402) scale(1.5)"/><use href="#zFiore" transform="translate(246 352) scale(1.1)"/>
         <use href="#zFiore" transform="translate(440 270) scale(1.4)"/><use href="#zFiore" transform="translate(432 332) scale(1.6)"/>
         <use href="#zFiore" transform="translate(392 318) scale(1.1)"/><use href="#zFiore" transform="translate(70 282) scale(1.3)"/>
         <use href="#zFiore" transform="translate(300 280) scale(1.2)"/><use href="#zFiore" transform="translate(150 182) scale(1.2)"/>
       </g>
-      <g fill="#c9536b" opacity=".5">
+      <g fill="#b8324f" opacity=".7">
         <circle cx="250" cy="95" r="2"/><circle cx="232" cy="402" r="2.2"/><circle cx="440" cy="270" r="2"/><circle cx="432" cy="332" r="2.3"/><circle cx="70" cy="282" r="2"/><circle cx="300" cy="280" r="1.8"/>
       </g>
-      <g fill="#e9aebb" opacity=".7">
+      <g fill="#e88aa1" opacity=".88">
         <ellipse class="petalo" cx="380" cy="380" rx="5" ry="3"/><ellipse class="petalo" cx="260" cy="430" rx="4" ry="2.6"/>
         <ellipse class="petalo" cx="470" cy="340" rx="4.5" ry="2.8"/><ellipse class="petalo" cx="160" cy="300" rx="4" ry="2.5"/>
       </g>
@@ -299,15 +299,15 @@
 
     <!-- bambù sul lato destro -->
     <svg class="z-bambu" viewBox="1390 0 210 1000" preserveAspectRatio="xMaxYMax slice" xmlns="http://www.w3.org/2000/svg">
-      <g filter="url(#zPennello)" stroke="#55684f" stroke-linecap="round" fill="none" opacity=".26">
+      <g filter="url(#zPennello)" stroke="#4c7044" stroke-linecap="round" fill="none" opacity=".42">
         <path d="M1530 1000 L 1522 40" stroke-width="13"/>
         <path d="M1575 1000 L 1580 160" stroke-width="9"/>
       </g>
-      <g stroke="#eee8da" stroke-linecap="round" opacity=".9">
+      <g stroke="#e2d6bf" stroke-linecap="round" opacity=".9">
         <path d="M1515 860 h16 M1517 690 h16 M1519 520 h16 M1520 350 h16 M1521 190 h16" stroke-width="3"/>
         <path d="M1572 820 h12 M1574 640 h12 M1576 460 h12 M1578 290 h12" stroke-width="2.5"/>
       </g>
-      <g fill="#55684f" opacity=".26">
+      <g fill="#5b8250" opacity=".4">
         <path d="M1520 350 C 1480 360 1440 380 1400 410 C 1450 400 1490 385 1520 356 Z"/>
         <path d="M1520 352 C 1490 330 1460 320 1420 318 C 1455 336 1490 350 1520 356 Z"/>
         <path d="M1521 190 C 1480 190 1445 205 1410 230 C 1455 225 1490 212 1521 196 Z"/>
