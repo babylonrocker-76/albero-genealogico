@@ -12,7 +12,7 @@ server.py - Web app dell'albero genealogico (solo libreria standard).
   POST /api/gedcom?nome=file.ged   carica un file GEDCOM (corpo = contenuto del file)
   GET  /albero_offline.html        copia della pagina che funziona senza server
 
-Avvio:  python3 server.py   (variabili: PORTA=8080, DATI=./dati)
+Avvio:  python3 server.py   (variabili: PORTA=5050, DATI=./dati)
 """
 import json
 import os
@@ -29,7 +29,7 @@ import antenati  # noqa: E402
 
 QUI = os.path.dirname(os.path.abspath(__file__))
 DATI = os.path.abspath(os.environ.get("DATI", os.path.join(QUI, "dati")))
-PORTA = int(os.environ.get("PORTA", "8080"))
+PORTA = int(os.environ.get("PORTA", "5050"))
 os.makedirs(os.path.join(DATI, "gedcom"), exist_ok=True)
 
 F_ALBERO = os.path.join(DATI, "albero.json")

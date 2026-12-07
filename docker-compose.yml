@@ -5,7 +5,7 @@ services:
     image: albero-genealogico
     container_name: albero-genealogico
     ports:
-      - "8080:8080"        # raggiungibile su http://<ip-del-server>:8080
+      - "5050:5050"        # raggiungibile su http://<ip-del-server>:5050
     volumes:
       - ./dati:/dati       # ricerche, dati inseriti a mano e GEDCOM restano qui
     environment:

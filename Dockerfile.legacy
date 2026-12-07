@@ -3,9 +3,9 @@
 # anche senza modificare seccomp. Nessuna sintassi recente (niente ARG prima di FROM, niente BuildKit).
 FROM python:3.12-slim-bullseye
 WORKDIR /app
-ENV PIP_PROGRESS_BAR=off PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 PORTA=8080 DATI=/dati PYTHONUNBUFFERED=1
+ENV PIP_PROGRESS_BAR=off PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 PORTA=5050 DATI=/dati PYTHONUNBUFFERED=1
 RUN pip install --progress-bar off anthropic || echo "ATTENZIONE: anthropic non installato, lettura AI disattivata"
 COPY raccolta.py analisi.py antenati.py server.py albero_modello.html famiglia.json dati_iniziali.json ./
 VOLUME /dati
-EXPOSE 8080
+EXPOSE 5050
 CMD ["python3", "server.py"]

@@ -7,7 +7,7 @@ services:
     image: albero-genealogico-legacy
     container_name: albero-genealogico
     ports:
-      - "8080:8080"
+      - "5050:5050"
     volumes:
       - ./dati:/dati
     environment:

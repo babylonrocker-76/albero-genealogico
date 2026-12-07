@@ -9,7 +9,7 @@ ENV PIP_PROGRESS_BAR=off PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
 # la libreria anthropic serve solo per "Leggi l'atto con AI": se l'installazione fallisce l'app funziona lo stesso
 RUN pip install --progress-bar off anthropic || echo "ATTENZIONE: anthropic non installato, lettura AI disattivata"
 COPY raccolta.py analisi.py antenati.py server.py albero_modello.html famiglia.json dati_iniziali.json ./
-ENV PORTA=8080 DATI=/dati PYTHONUNBUFFERED=1
+ENV PORTA=5050 DATI=/dati PYTHONUNBUFFERED=1
 VOLUME /dati
-EXPOSE 8080
+EXPOSE 5050
 CMD ["python3", "server.py"]

@@ -17,11 +17,11 @@ Nella cartella con questi file:
 docker compose up -d --build
 ```
 
-Poi apri `http://<indirizzo-del-server>:8080` da qualsiasi computer o telefono.
+Poi apri `http://<indirizzo-del-server>:5050` da qualsiasi computer o telefono.
 I dati (ricerche, quello che inserisci a mano, file GEDCOM) restano nella cartella `./dati`.
-Senza compose: `docker build -t albero . && docker run -d -p 8080:8080 -v $PWD/dati:/dati albero`.
+Senza compose: `docker build -t albero . && docker run -d -p 5050:5050 -v $PWD/dati:/dati albero`.
 
-Nessuna protezione con password per ora: chiunque raggiunga la porta 8080 vede e modifica l'albero.
+Nessuna protezione con password per ora: chiunque raggiunga la porta 5050 vede e modifica l'albero.
 
 ## Come si usa
 
@@ -53,7 +53,7 @@ Cosa non fa, di proposito: non scarica né scandaglia registri interi e non inte
 in automatico. Il portale non offre un'API pubblica di ricerca, e le immagini sono concesse per uso personale.
 Per pubblicarle va avvisato l'Archivio di Stato che conserva l'atto.
 
-Puoi anche aprire direttamente un registro con `http://<server>:8080/#antenati=<indirizzo del registro>`.
+Puoi anche aprire direttamente un registro con `http://<server>:5050/#antenati=<indirizzo del registro>`.
 
 ## Incrocio delle fonti
 
@@ -97,7 +97,7 @@ e anno di nascita (o di morte) entro un anno. Età implausibili tra genitore e f
 Serve solo Python 3.8 o superiore, senza librerie da installare:
 
 ```
-python3 server.py                        # web app su http://localhost:8080
+python3 server.py                        # web app su http://localhost:5050
 # oppure a riga di comando:
 python3 raccolta.py --cognome Rossi --luogo Napoli --io dati_manuali.json
 python3 analisi.py raccolta.json --io dati_manuali.json   # crea albero.html, si apre offline
@@ -111,7 +111,7 @@ di Docker più vecchie della 20.10.10 (per esempio quelle di CentOS/RHEL 7). Il 
 
 - La build ora tiene spenta la barra di avanzamento di pip, che era la parte che creava il thread.
 - `docker-compose.yml` avvia il container con `security_opt: seccomp:unconfined`. Senza compose:
-  `docker run -d --name albero -p 8080:8080 -v $PWD/dati:/dati --security-opt seccomp=unconfined --restart unless-stopped tree`
+  `docker run -d --name albero -p 5050:5050 -v $PWD/dati:/dati --security-opt seccomp=unconfined --restart unless-stopped tree`
 - Se manca anche quello, il server parte comunque in modalità ridotta: una richiesta alla volta, e la ricerca
   blocca la pagina finché non finisce.
 - Oppure usa la **variante per Docker vecchi** (sotto).
@@ -132,12 +132,12 @@ di Docker più vecchie della 20.10.10 (per esempio quelle di CentOS/RHEL 7). Il 
 ```
 docker build -f Dockerfile.legacy -t tree-legacy .
 mkdir -p dati
-docker run -d --name albero -p 8080:8080 -v $PWD/dati:/dati --restart unless-stopped tree-legacy
-docker logs albero        # deve comparire "in ascolto su http://0.0.0.0:8080" senza ATTENZIONE
+docker run -d --name albero -p 5050:5050 -v $PWD/dati:/dati --restart unless-stopped tree-legacy
+docker logs albero        # deve comparire "in ascolto su http://0.0.0.0:5050" senza ATTENZIONE
 ```
 
 Con docker-compose: `docker-compose -f docker-compose.legacy.yml up -d --build`.
 
 Se il server usa SELinux (CentOS/RHEL) e la cartella dati non è scrivibile, monta il volume con `-v $PWD/dati:/dati:Z`.
-Se la porta 8080 non si raggiunge da un altro computer, apri il firewall:
-`firewall-cmd --add-port=8080/tcp --permanent && firewall-cmd --reload`.
+Se la porta 5050 non si raggiunge da un altro computer, apri il firewall:
+`firewall-cmd --add-port=5050/tcp --permanent && firewall-cmd --reload`.
